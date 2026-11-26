@@ -96,7 +96,9 @@ body[data-view=home] .search{visibility:hidden}
 
 /* ---------------------------------------------------------------- views */
 main{flex:1;display:flex;min-height:0}
-.view{flex:1;min-height:0}
+/* min-width:0 all the way down: a zoomed page scan must scroll inside its
+   viewer, not widen the view past the window. */
+.view{flex:1;min-height:0;min-width:0}
 .page{overflow:auto;padding:40px 24px 0}
 .wrap{max-width:1040px;margin:0 auto}
 .loading{color:var(--mut);font-style:italic}
@@ -118,10 +120,7 @@ h3.h3{font:600 15px var(--ui);margin:24px 0 6px}
   background:var(--bg-2);padding:10px 14px;font-size:13px;color:var(--ink-2);max-width:78ch}
 .silver b{color:var(--ink)}
 
-.figures{display:flex;gap:36px;flex-wrap:wrap;margin:22px 0 4px}
-.figures div{display:flex;flex-direction:column}
-.figures b{font:600 24px/1.1 var(--ui);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.figures span{font-size:12px;color:var(--mut)}
+#figures{margin:22px 0 4px}
 
 table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .tbl th{text-align:left;font:600 11.5px var(--ui);letter-spacing:.03em;color:var(--mut);
@@ -136,7 +135,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
 .tbl a{text-decoration:none}
 
 footer.site{margin:64px -24px 0;border-top:1px solid var(--rule);padding:26px 24px 34px;
-  font-size:12.5px;color:var(--mut);background:var(--bg-2)}
+  font-size:12.5px;color:var(--mut);background:var(--bg)}
 footer.site .wrap{display:flex;flex-direction:column;gap:18px}
 .f-logos{display:flex;gap:28px;align-items:center;flex-wrap:wrap}
 .f-logos{gap:34px}
@@ -151,7 +150,7 @@ footer.site .wrap{display:flex;flex-direction:column;gap:18px}
 .plogos .lg-dalih{height:40px}
 .plogos .lg-distam{height:62px}
 .plogos .lg-anr{height:30px}
-.plogos .lg-tumo{height:40px}
+.plogos .lg-archi{height:46px}
 .plogos .lg-agbu{height:40px}
 .f-also{margin-top:-10px;font:12px var(--ui);color:var(--mut)}
 .f-line{display:flex;gap:10px 24px;justify-content:space-between;flex-wrap:wrap;
@@ -169,7 +168,7 @@ footer.site a:hover{color:var(--accent);text-decoration:underline}
 
 #list{width:30%;min-width:280px;display:flex;flex-direction:column;background:#fff}
 .lbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:9px 12px;
-  border-bottom:1px solid var(--rule);background:var(--bg-2)}
+  border-bottom:1px solid var(--rule);background:var(--bg)}
 .lbar select{font-size:12.5px;padding:4px 26px 4px 8px;max-width:100%}
 .lbar .count{font-size:12px;color:var(--mut);margin-left:auto;white-space:nowrap}
 .chip{display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--ink-2);
@@ -203,7 +202,7 @@ th.c-ref{width:92px}
   border:1px solid currentColor;border-radius:var(--r);line-height:16px}
 .t-ok{color:var(--ok)} .t-warn{color:var(--warn)} .t-bad{color:var(--bad)} .t-human{color:var(--human)}
 #pager{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:7px 12px;
-  border-top:1px solid var(--rule);background:var(--bg-2);color:var(--mut);font-size:12px}
+  border-top:1px solid var(--rule);background:var(--bg);color:var(--mut);font-size:12px}
 
 #detail{flex:1;min-width:360px;display:flex;flex-direction:column;overflow:hidden}
 #detail .empty{color:var(--mut);padding:80px 20px;text-align:center}
@@ -284,7 +283,7 @@ details.machine .orig{display:block}
   padding:8px 12px;margin-bottom:14px;color:var(--ink-2)}
 
 /* ------------------------------------------------- page viewer, in the pane */
-.pagecard{flex:1;display:flex;flex-direction:column;min-height:0}
+.pagecard{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0}
 .pvtools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .pvtools h3{font:600 11px var(--ui);letter-spacing:.05em;text-transform:uppercase;color:var(--mut);margin:0}
 .seg2{display:flex;border:1px solid var(--rule);border-radius:var(--r);overflow:hidden}
@@ -296,7 +295,7 @@ details.machine .orig{display:block}
 .zpct{font:11.5px var(--mono);color:var(--mut);min-width:38px;cursor:help}
 .vopen{font-size:12px;margin-left:auto;text-decoration:none}
 .vopen:hover{text-decoration:underline}
-.pageview{flex:1;min-height:200px;overflow:auto;background:#3a3833;border-radius:var(--r);cursor:grab}
+.pageview{flex:1;min-height:200px;min-width:0;overflow:auto;background:#3a3833;border-radius:var(--r);cursor:grab}
 .pageview.pan{cursor:grabbing}
 .stage{position:relative;margin:0 auto;line-height:0}
 .stage img{display:block;width:100%;background:#fff;user-select:none;-webkit-user-drag:none}

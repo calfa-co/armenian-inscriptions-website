@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Armenian:wght@400;600&family=Noto+Sans:wght@400;500;600&family=Noto+Serif+Armenian:wght@400;600&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Math&text=%E2%8E%A1%E2%8E%A4%E2%8E%A3%E2%8E%A6&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=0d1b39736d">
+<link rel="stylesheet" href="style.css?v=fc468b6e79">
 
 <header>
   <a class="brand" href="#/" title="Home">
@@ -44,8 +44,8 @@
           <div class="h1-sub">Divan Hay Vimagrutʻyan · <span class="arm">Դիվան հայ վիմագրության</span></div>
         </div>
       </div>
-      <p class="lead">The inscription notices of the ten volumes of the <i>Corpus of Armenian Inscriptions</i>,
-        each linked to the page of the printed edition it was read from.</p>
+      <p class="lead">The online version of the <i>Corpus of Armenian Inscriptions</i>.
+        All the original metadata are displayed in each notice for proofreading.</p>
       <form class="bigsearch" id="home-search" role="search">
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
         <input id="hq" type="search" placeholder="Search the inscriptions: text, lemma, description, bibliography" aria-label="Search the inscriptions" autocomplete="off">
@@ -55,7 +55,7 @@
         Or <a href="#/browse">browse all notices</a>.</p>
       <div class="silver"><span>Texts were machine-read from the printed volumes and may contain errors.
         The page scan is authoritative. <a href="#/about/method">About the data</a></span></div>
-      <div class="figures" id="figures"><span class="loading">Loading the corpus…</span></div>
+      <p class="loading" id="figures">Loading the corpus…</p>
 
       <h2 class="h2">Volumes</h2>
       <table class="tbl" id="vol-table">
@@ -315,7 +315,7 @@
               <p>MESROP asks how far machines can support that reading: by locating and transcribing inscriptions on
                 photographs and 3D models, by proposing plausible readings for lost or worn passages, and by tracking
                 the physical degradation of monuments over time. The structured records of the <i>Divan</i> published
-                here serve as training data, and the 3D models produced by TUMO tie each text back to its monument.
+                here serve as training data, and the 3D models produced by the Armenian Cultural Heritage Institute tie each text back to its monument.
                 The project also aims at an open, reproducible approach that can serve other non-Latin scripts; its
                 models and datasets will be released openly.</p>
             </div>
@@ -325,7 +325,7 @@
               <dt>Partners</dt><dd><div class="plogos">
                 <img src="assets/calfa-logo.png" alt="Calfa" class="lg-calfa">
                 <img src="assets/distam-logo.png" alt="DISTAM+" class="lg-distam">
-                <a href="https://tumo.org/" target="_blank" rel="noopener"><img src="assets/tumo-logo.png" alt="TUMO Center for Creative Technologies" class="lg-tumo"></a>
+                <img src="assets/logo-archi.png" alt="Armenian Cultural Heritage Institute" class="lg-archi">
               </div></dd>
             </dl>
             <p class="proj-links"><a href="#/about/publications?project=mesrop">Publications</a></p>
@@ -411,4 +411,4 @@
 </div>
 
 <script src="config.js?v=e89174972a"></script>
-<script src="app.js?v=5b12adac87"></script>
+<script src="app.js?v=315d13f5f2"></script>

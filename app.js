@@ -127,8 +127,8 @@ const STATUS = n => {
   if (rv === 'needs_attention') return ['warn', 'Flagged for review', 'flagged for review'];
   if (rv === 'reviewed') return ed ? ['ok', 'Checked · corrected', 'checked, corrected']
                                    : ['ok', 'Checked against the scan', 'checked against the scan'];
-  return ed ? ['human', 'Partly corrected · not yet checked', 'partly corrected, not yet checked']
-            : ['', 'Machine-read · not yet checked', 'machine-read, not yet checked'];
+  return ed ? ['human', 'Partly corrected · not yet proofread', 'partly corrected, not yet proofread']
+            : ['', 'Machine-read · not yet proofread', 'machine-read, not yet proofread'];
 };
 
 // ---------------------------------------------------------------- volumes
@@ -291,10 +291,9 @@ const permalink = n => `${SITE}#/notice/${encodeURIComponent(n.id)}`;
 
 // ---------------------------------------------------------------- home
 const stats = rows => {
-  const s = { n: rows.length, pages: new Set(), reviewed: 0, attention: 0, edited: 0,
+  const s = { n: rows.length, reviewed: 0, attention: 0, edited: 0,
               noTr: 0, unbal: 0, missing: 0, ambiguous: 0, noDet: 0, human: 0 };
   for (const r of rows) {
-    r.pages.forEach(p => s.pages.add(p));
     const rv = reviewOf(r);
     if (rv === 'reviewed') s.reviewed++;
     if (rv === 'needs_attention') s.attention++;
@@ -314,10 +313,7 @@ const VOLS = () => [...new Set(NOTICES.map(n => n.volume))].sort((a, b) => a - b
 
 function renderHome() {
   const all = stats(NOTICES), vols = VOLS();
-  $('#figures').innerHTML = `
-    <div><b>${fmtN(all.n)}</b><span>notices</span></div>
-    <div><b>${vols.length}</b><span>volumes</span></div>
-    <div><b>${fmtN(all.pages.size)}</b><span>printed pages</span></div>`;
+  $('#figures').hidden = true;
   $('.silver span').innerHTML = `Texts were machine-read from the printed volumes and may contain errors;
     ${fmtN(all.reviewed)} have been checked by specialists so far. The page scan is authoritative.
     <a href="#/about/method">About the data</a>`;
@@ -660,7 +656,7 @@ function select(id, { keepEdit = true } = {}) {
     <div class="drow">
       <div class="dhead">
         <div class="cite-line">${volLine(n.volume)}</div>
-        <h2 class="ptitle">No. ${esc(eff(n, 'numero')) || '—'} <span class="sep">·</span> p. ${esc(eff(n, 'page')) || '—'}</h2>
+        <h2 class="ptitle">No. ${esc(eff(n, 'numero')) || '—'}</h2>
         ${eff(n, 'monument') ? `<div class="lemma" title="Lemma: the opening words of the printed notice">${esc(eff(n, 'monument'))}</div>` : ''}
         <div class="status"><b class="s-${scls}">${slabel}</b>${who && (reviewOf(n) !== 'unreviewed' || ed.length)
           ? ` <span>— ${esc(who)}</span>` : ''}${ed.length
@@ -844,7 +840,6 @@ function renderReadText(n, mine) {
     <div class="prov">
       <span>Source</span><b>${volShort(n.volume)}${VOLUMES[n.volume] ? ` (${esc(surname(n.volume))} ${VOLUMES[n.volume][2]})` : ''}, p. ${esc(pub(n, 'page'))}, no. ${esc(pub(n, 'numero'))}</b>
       <span>Page scan</span><b>${n.pages.map(p => `<a href="${pageURL(p)}" target="_blank" rel="noopener">${esc(p)}</a>`).join(', ')}</b>
-      <span>Extraction</span><b>machine-read (vision-language model)</b>
       <span>Facsimile box</span><b>${src === 'editor' ? 'adjusted by an editor' : src === 'detector' ? 'detected automatically'
         : candidates(n, n.pages[0]).length ? 'drawings detected on the page, not yet matched' : 'none'}</b>
       ${c && (c.review_status !== 'unreviewed' || anyEdit(n)) && byWhom(n) ? `<span>Corrections</span><b>${esc(byWhom(n))}</b>` : ''}
@@ -1836,5 +1831,6 @@ $('#home-search').onsubmit = e => {
 
 route();
 load().catch(err => {
-  $('#figures').innerHTML = `<span class="loading">The corpus could not be loaded (${esc(err.message)}).</span>`;
+  $('#figures').textContent = `The corpus could not be loaded (${err.message}).`;
+  $('#figures').hidden = false;
 });
