@@ -7,6 +7,7 @@ const CFG = Object.assign({
   api: '/api',        // null on the public site: nothing is POSTed anywhere
   data: null,         // directory of committed notices.json / corrections.json
   images: null,       // base URL of the page scans; null = this server
+  photos: null,       // base URL of the photographic plates; null = same as `images`
   propose: null,      // "owner/repo": edits become a prefilled GitHub issue
   live: null,         // raw URL of the data repo's corrections.json
   site: null,         // canonical address used in permalinks and citations
@@ -34,6 +35,13 @@ const pageURL = pid => {
   if (!CFG.images) return `/page/${encodeURIComponent(pid)}.jpg`;
   const m = /^CatInsc_(\d+)_/.exec(pid);
   return `${CFG.images}/vol${m ? m[1] : '0'}/${encodeURIComponent(pid)}.jpg`;
+};
+// The plates of photographs at the end of a volume are page scans like the others,
+// laid out the same way; `photos` only lets them be served from elsewhere.
+const photoURL = pid => {
+  if (!CFG.photos) return pageURL(pid);
+  const m = /^CatInsc_(\d+)_/.exec(pid);
+  return `${CFG.photos}/vol${m ? m[1] : '0'}/${encodeURIComponent(pid)}.jpg`;
 };
 
 // ---------------------------------------------------------------- state
@@ -830,8 +838,8 @@ function renderReadText(n, mine) {
 
       ${split ? `
         ${split.ed ? `<dt>Previous editions ${mk('reference')}</dt>${dd(split.ed)}` : ''}
-        ${split.ph ? `<dt>Photographs ${split.ed ? '' : mk('reference')}</dt>${dd(split.ph)}` : ''}`
-      : `<dt>References ${mk('reference')}</dt>${dd(refs)}`}
+        ${split.ph ? `<dt>Photographs ${split.ed ? '' : mk('reference')}</dt>${dd(split.ph)}${photoStrip(n)}` : ''}`
+      : `<dt>References ${mk('reference')}</dt>${dd(refs)}${photoStrip(n)}`}
       ${machine('reference')}
 
       ${pub(n, 'note').trim() || isEdited(n, 'note') ? `<dt>Note ${mk('note')}</dt>${dd(pub(n, 'note'))}${machine('note')}` : ''}
@@ -842,6 +850,9 @@ function renderReadText(n, mine) {
       <span>Page scan</span><b>${n.pages.map(p => `<a href="${pageURL(p)}" target="_blank" rel="noopener">${esc(p)}</a>`).join(', ')}</b>
       <span>Facsimile box</span><b>${src === 'editor' ? 'adjusted by an editor' : src === 'detector' ? 'detected automatically'
         : candidates(n, n.pages[0]).length ? 'drawings detected on the page, not yet matched' : 'none'}</b>
+      ${n.divan_picture ? `<span>Photograph box</span><b>${photoBoxes(n).length
+        ? (photoBoxes(n).some(b => PHOTO_NOTE[b.match]) ? 'matched from the printed number, to be checked' : 'matched from the printed number')
+        : 'photograph cited, not found on the plates'}</b>` : ''}
       ${c && (c.review_status !== 'unreviewed' || anyEdit(n)) && byWhom(n) ? `<span>Corrections</span><b>${esc(byWhom(n))}</b>` : ''}
       <span>Record</span><b>${esc(n.id)}</b>
       ${CFG.propose ? `<span></span><b><a href="${esc(reportURL(n))}" target="_blank" rel="noopener">Report a problem</a>
@@ -1003,10 +1014,10 @@ function renderPage(n, pid) {
 }
 
 // A crop is coordinates, so the browser cuts it out of the page scan with CSS.
-const cropWin = (g, pid, [x1, y1, x2, y2]) => {
+const cropWin = (g, pid, [x1, y1, x2, y2], src = pageURL(pid), alt = `Facsimile drawing from ${pid}`) => {
   const cw = x2 - x1, ch = y2 - y1;
   return `<div class="cropwin" style="aspect-ratio:${cw} / ${ch}">
-    <img src="${pageURL(pid)}" alt="Facsimile drawing from ${esc(pid)}"
+    <img src="${src}" alt="${esc(alt)}"
          style="width:${100 * g.width / cw}%;left:${-100 * x1 / cw}%;top:${-100 * y1 / ch}%"></div>`;
 };
 function cropStrip(n, ec) {
@@ -1016,6 +1027,34 @@ function cropStrip(n, ec) {
     <span class="cap">Facsimile drawing · ${cropSource(n) === 'editor' ? 'box adjusted by an editor' : 'detected automatically'}</span>
     ${cropWin(g, ec.page, ec.box)}</div>`;
 }
+// Photographs: the plate's printed number was read and matched to the notice's
+// reference ("Լուսանկ. տախտ. I, 1"). Like a facsimile, a photograph is only
+// coordinates on the plate scan, in `divan_picture`; its `pairing` says how sure the match is.
+const PHOTO_OK = ['auto', 'plate_fixed', 'fuzzy', 'number_only'];
+const photoBoxes = n => ((n.divan_picture || {}).boxes || []).filter(b => PHOTO_OK.includes(b.match));
+const PHOTO_NOTE = {
+  plate_fixed: b => `printed on plate ${b.plate}; the notice cites ${b.cited}`,
+  fuzzy: b => `printed number one character from the citation (${b.cited}): to be checked`,
+  number_only: b => `printed on plate ${b.plate}; the notice cites ${b.cited}: to be checked`,
+};
+function photoStrip(n) {
+  const bs = photoBoxes(n);
+  if (!bs.length) return '';
+  return `<dd class="photos">${bs.map(b => {
+    const g = n.divan_picture.geometry[b.page];
+    if (!g) return '';
+    const note = PHOTO_NOTE[b.match];
+    // One height for all, taller for a narrow print; a wide one shrinks to the column, keeping its shape.
+    const ar = (b.box[2] - b.box[0]) / (b.box[3] - b.box[1]);
+    const w = Math.round((ar < 0.45 ? 260 : 170) * ar);
+    return `<figure class="${note ? 'check' : ''}" style="width:min(100%, ${w + 8}px)">
+      <a href="${photoURL(b.page)}" target="_blank" rel="noopener" title="Open the whole plate">${
+        cropWin(g, b.page, b.box, photoURL(b.page), `Photograph ${b.number}, plate ${b.plate}`)}</a>
+      <figcaption>Plate ${esc(b.plate)}, no. ${esc(b.number)}${note ? `<br><span>${esc(note(b))}</span>` : ''}</figcaption>
+    </figure>`;
+  }).join('')}</dd>`;
+}
+
 // When the detector found drawings on the page but could not tell which one
 // belongs to this notice, the reader still gets to see them - as candidates,
 // never as the notice's own facsimile.
