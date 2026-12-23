@@ -1056,12 +1056,13 @@ function photoStrip(n) {
     // One height for all, taller for a narrow print; a wide one shrinks to the column, keeping its shape.
     const ar = turned ? ch / cw : cw / ch;
     const w = Math.round((ar < 0.45 ? 260 : 170) * ar);
-    const crop = cropWin(g, b.page, b.box, photoURL(b.page), `Photograph ${num ? num + ', ' : ''}plate ${b.plate}`);
+    const crop = cropWin(g, b.page, b.box, photoURL(b.page), `Photograph ${num}${b.plate == null ? '' : `${num ? ', ' : ''}plate ${b.plate}`}`);
     return `<figure class="${note ? 'check' : ''}" style="width:min(100%, ${w + 8}px)">
       <a href="${photoURL(b.page)}" target="_blank" rel="noopener" title="Open the whole plate">${turned
         ? `<div class="turnwin" style="aspect-ratio:${ch} / ${cw}"><div class="turned" style="width:${100 * cw / ch}%;transform:translate(-50%,-50%) rotate(${b.angle}deg)">${crop}</div></div>`
         : crop}</a>
-      <figcaption>Plate ${esc(b.plate)}${num ? `, no. ${esc(num)}` : ''}${note ? `<br><span>${esc(note(b))}</span>` : ''}</figcaption>
+      <figcaption>${b.plate == null   // vol. 7: unnumbered plates, photographs numbered only
+        ? `Photograph ${esc(num)}` : `Plate ${esc(b.plate)}${num ? `, no. ${esc(num)}` : ''}`}${note ? `<br><span>${esc(note(b))}</span>` : ''}</figcaption>
     </figure>`;
   }).join('')}</dd>`;
 }
