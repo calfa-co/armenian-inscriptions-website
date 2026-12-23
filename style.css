@@ -343,6 +343,8 @@ body.editing .cropstrip{order:3;margin:8px 0 0;height:24%}
 .rec dd.photos a{display:block;border:1px solid var(--rule);border-radius:var(--r);background:#fff;padding:3px}
 .rec dd.photos a:hover{border-color:var(--rubric)}
 .rec dd.photos .cropwin{width:100%;height:auto;max-height:none}
+.rec dd.photos .turnwin{position:relative;overflow:hidden;width:100%}
+.rec dd.photos .turned{position:absolute;left:50%;top:50%}
 .rec dd.photos figcaption{font-size:11.5px;color:var(--mut);margin-top:3px}
 .rec dd.photos figure.check figcaption span{color:var(--rubric)}
 .cands{padding-top:24px}
