@@ -1030,12 +1030,16 @@ function cropStrip(n, ec) {
 // Photographs: the plate's printed number was read and matched to the notice's
 // reference ("Լուսանկ. տախտ. I, 1"). Like a facsimile, a photograph is only
 // coordinates on the plate scan, in `divan_picture`; its `pairing` says how sure the match is.
-const PHOTO_OK = ['auto', 'plate_fixed', 'fuzzy', 'number_only'];
+const PHOTO_OK = ['auto', 'plate_fixed', 'fuzzy', 'number_only', 'notice_only', 'notice_differs'];
 const photoBoxes = n => ((n.divan_picture || {}).boxes || []).filter(b => PHOTO_OK.includes(b.match));
 const PHOTO_NOTE = {
   plate_fixed: b => `printed on plate ${b.plate}; the notice cites ${b.cited}`,
   fuzzy: b => `printed number one character from the citation (${b.cited}): to be checked`,
   number_only: b => `printed on plate ${b.plate}; the notice cites ${b.cited}: to be checked`,
+  // vol. 3: each photograph's caption also prints the number of its notice
+  notice_only: b => b.cited ? `the caption names this notice; the notice cites ${b.cited}: to be checked`
+    : `found by the notice number in its caption`,
+  notice_differs: b => `the caption names notice ${(b.notices || []).join(', ')}: to be checked`,
 };
 function photoStrip(n) {
   const bs = photoBoxes(n);
@@ -1049,8 +1053,8 @@ function photoStrip(n) {
     const w = Math.round((ar < 0.45 ? 260 : 170) * ar);
     return `<figure class="${note ? 'check' : ''}" style="width:min(100%, ${w + 8}px)">
       <a href="${photoURL(b.page)}" target="_blank" rel="noopener" title="Open the whole plate">${
-        cropWin(g, b.page, b.box, photoURL(b.page), `Photograph ${b.number}, plate ${b.plate}`)}</a>
-      <figcaption>Plate ${esc(b.plate)}, no. ${esc(b.number)}${note ? `<br><span>${esc(note(b))}</span>` : ''}</figcaption>
+        cropWin(g, b.page, b.box, photoURL(b.page), `Photograph ${b.number}${b.bis ? 'ա' : ''}, plate ${b.plate}`)}</a>
+      <figcaption>Plate ${esc(b.plate)}, no. ${esc(b.number)}${b.bis ? 'ա' : ''}${note ? `<br><span>${esc(note(b))}</span>` : ''}</figcaption>
     </figure>`;
   }).join('')}</dd>`;
 }
