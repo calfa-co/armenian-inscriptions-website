@@ -1016,7 +1016,7 @@ function renderPage(n, pid) {
 // A crop is coordinates, so the browser cuts it out of the page scan with CSS.
 const cropWin = (g, pid, [x1, y1, x2, y2], src = pageURL(pid), alt = `Facsimile drawing from ${pid}`) => {
   const cw = x2 - x1, ch = y2 - y1;
-  return `<div class="cropwin" style="aspect-ratio:${cw} / ${ch}">
+  return `<div class="cropwin" style="aspect-ratio:${cw} / ${ch};--ar:${cw / ch}">
     <img src="${src}" alt="${esc(alt)}"
          style="width:${100 * g.width / cw}%;left:${-100 * x1 / cw}%;top:${-100 * y1 / ch}%"></div>`;
 };

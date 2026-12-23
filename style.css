@@ -324,8 +324,12 @@ details.machine .orig{display:block}
 /* The facsimile drawing comes first when reading: it is what the notice is about. */
 .cropstrip{flex:0 0 auto;height:30%;min-height:110px;overflow:hidden;margin-bottom:10px;
   border:1px solid var(--rule);border-radius:var(--r);background:#fff;
-  display:flex;align-items:center;justify-content:center;padding:22px 6px 6px;position:relative}
+  display:flex;align-items:center;justify-content:center;padding:22px 6px 6px;position:relative;
+  container-type:size}
 body.editing .cropstrip{order:3;margin:8px 0 0;height:24%}
+/* As large as the strip allows without changing the box's proportions: a width cut by
+   max-width alone left the full height, and the scan was then placed by wrong percentages. */
+.cropstrip > .cropwin{height:auto;max-height:none;width:min(100cqw,100cqh * var(--ar))}
 .cropwin{position:relative;overflow:hidden;max-width:100%;max-height:100%;height:100%;background:#fff}
 .cropwin img{position:absolute;display:block;max-width:none}
 .cropstrip .cap{position:absolute;left:8px;top:5px;font:600 10px var(--ui);letter-spacing:.05em;
