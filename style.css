@@ -326,9 +326,15 @@ ins{color:var(--ok);text-decoration-thickness:2px;text-underline-offset:4px}
 .pk-opts button:hover{background:var(--tint-2)}
 .pk-opts button.on{background:#fff;box-shadow:inset 0 0 0 2px var(--accent)}
 .pk-opts b{font-weight:500}
-.pk-thumb{display:block;width:min(100%,calc(84px * var(--ar)))}
-.pk-opts .pk-none{display:block}
-.pk-act{position:sticky;bottom:0;display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding:16px 0 24px;background:#fff}
+.pk-thumb{display:block;width:min(100%,calc(64px * var(--ar)))}
+.pk-opts .pk-other{display:block}
+.pk-other .pk-thumb{margin-top:12px}
+.pk-page .im + .im{margin-top:20px}
+.pk-new{position:absolute;outline:3px solid var(--rubric);pointer-events:none}
+.drawing .im{cursor:crosshair;touch-action:none;user-select:none}
+.drawing .im > *{pointer-events:none}
+.pk-act p{flex:1}
+.pk-act{position:sticky;bottom:0;display:flex;align-items:center;gap:8px 18px;margin-top:auto;padding:16px 0 24px;background:#fff}
 
 /* -------------------------------------------------------- proofreading desk */
 #desk{display:flex;flex-direction:column}
@@ -559,6 +565,7 @@ footer.site a:hover{color:var(--accent);text-decoration:underline}
   .vw-cap{flex-basis:100%}
   .pk{display:block;overflow-y:auto}
   .pk-page{height:46vh;padding:16px}
+  .drawing .pk-page{height:auto}   /* the whole page: a finger draws here, it no longer scrolls */
   .pk-side{overflow:visible;padding:20px 20px 0}
   #desk{overflow-y:auto;display:block}
   .dtop,#pane-text,#pane-page{padding-left:20px;padding-right:20px}

@@ -246,19 +246,22 @@ function drawingAsk(n) {
     <button class="b" data-choose>Confirm or change</button></div>`;
   if (!opts.length) return '';
   return `<div class="ask ask-many">
-    <p>${opts.length === 1 ? 'There is one drawing on this page. Does it belong to this notice?'
-      : `There are ${opts.length} drawings on this page. Which one belongs to this notice?`}</p>
+    <p>${opts.length === 1 ? 'One drawing was found on this page. Does it belong to this notice?'
+      : `${opts.length} drawings were found on this page. Does one of them belong to this notice?`}</p>
     <div class="ask-row">${opts.slice(0, 8).map((o, i) => `<button data-choose="${i}" style="--ar:${ratioOf(o).toFixed(3)}"
       aria-label="Drawing ${i + 1}">${optionThumb(n, o)}<b>${i + 1}</b></button>`).join('')}</div>
     <button class="b b-main" data-choose>${opts.length === 1 ? 'Check the drawing' : 'Choose the drawing'}</button></div>`;
 }
 
+// The answer is one of the drawings, 'draw' (the detector missed it: the reader
+// outlines it on the page) or 'none' (the notice has no drawing). The last two
+// are kept apart, since "none of these" would be read as the notice having none.
 function openPicker(n, first = null) {
-  const opts = drawingOptions(n), pid = n.pages[0], geo = n.page_geometry[pid];
-  if (!geo) return;
-  const frame = pageFrame(geo), box = document.createElement('div'), back = document.activeElement;
-  let sel = first ?? opts.findIndex(o => isCurrent(n, o));
-  if (sel < 0) sel = null;
+  const opts = drawingOptions(n), pages = n.pages.filter(p => n.page_geometry[p]);
+  if (!pages.length) return;
+  const box = document.createElement('div'), back = document.activeElement;
+  let sel = String(first ?? opts.findIndex(o => isCurrent(n, o))), drawn = null;
+  if (sel === '-1') sel = null;
   box.className = 'lightbox picker';
   for (const [k, v] of [['role', 'dialog'], ['aria-modal', 'true'], ['aria-labelledby', 'pk-title']]) box.setAttribute(k, v);
   const t = pub(n, 'transcription').trim();
@@ -266,8 +269,11 @@ function openPicker(n, first = null) {
     <div class="vw-bar"><h2 id="pk-title">Which drawing belongs to ${divanRef(n)}?</h2>
       <button class="b" data-close>${ICON.close}Close</button></div>
     <div class="pk">
-      <div class="pk-page"><div class="im">${cropWin(geo, pid, frame, pageURL(pid), `Printed page, ${volShort(n.volume)}, p. ${pub(n, 'page')}`)}
-        ${opts.map((o, i) => o.pid === pid ? `<button class="pk-box" data-pick="${i}" style="${boxStyle(o.box, frame)}" aria-label="Drawing ${i + 1}"><b>${i + 1}</b></button>` : '').join('')}</div></div>
+      <div class="pk-page">${pages.map((pid, k) => {
+        const geo = n.page_geometry[pid], frame = pageFrame(geo);
+        return `<div class="im" data-pid="${esc(pid)}">${cropWin(geo, pid, frame, pageURL(pid), `Printed page, ${volShort(n.volume)}, p. ${pub(n, 'page')}${k ? ', continued' : ''}`)}
+          ${opts.map((o, i) => o.pid === pid ? `<button class="pk-box" data-pick="${i}" style="${boxStyle(o.box, frame)}" aria-label="Drawing ${i + 1}"><b>${i + 1}</b></button>` : '').join('')}</div>`;
+      }).join('')}</div>
       <div class="pk-side">
         <p class="pk-lemma arm">${esc([pub(n, 'monument'), pub(n, 'description')].filter(Boolean).join(' '))}</p>
         ${t ? `<div class="pk-text" lang="hy">${markup(t)}</div>` : ''}
@@ -277,10 +283,11 @@ function openPicker(n, first = null) {
             return `<button role="radio" data-pick="${i}"><b>${i + 1}</b><span class="pk-thumb" style="--ar:${ratioOf(o).toFixed(3)}">${optionThumb(n, o)}</span>
               ${others.length ? `<small>Shown with ${others.join(', ')}</small>` : ''}</button>`;
           }).join('')}
-          <button role="radio" data-pick="-1" class="pk-none">None of these drawings</button>
+          <button role="radio" data-pick="draw" class="pk-other">Its drawing is not outlined: draw it<span data-drawn></span></button>
+          <button role="radio" data-pick="none" class="pk-other">This notice has no drawing</button>
         </div>
         <div class="pk-act"><button class="b b-main" data-send disabled>Propose this choice</button>
-          <button class="b" data-draw>Draw the box by hand</button></div>
+          <p class="hint" data-hint aria-live="polite"></p></div>
       </div>
     </div>`;
   document.body.append(box);
@@ -289,13 +296,26 @@ function openPicker(n, first = null) {
     removeEventListener('keydown', keys, true); box.remove();
     if (back && back.isConnected) back.focus();
   };
+  const mark = document.createElement('i');
+  mark.className = 'pk-new';
+  const outline = d => {
+    if (!d) return mark.remove();
+    mark.style.cssText = boxStyle(d.box, pageFrame(n.page_geometry[d.pid]));
+    q(`.im[data-pid="${CSS.escape(d.pid)}"]`).append(mark);
+  };
   const paint = (scroll = true) => {
     all('[data-pick]', b => {
-      const on = +b.dataset.pick === sel;
+      const on = b.dataset.pick === sel;
       b.classList.toggle('on', on);
       if (b.getAttribute('role') === 'radio') b.setAttribute('aria-checked', on);
     });
-    q('[data-send]').disabled = sel === null;
+    const draw = sel === 'draw';
+    q('.pk').classList.toggle('drawing', draw);
+    q('[data-drawn]').innerHTML = drawn ? `<span class="pk-thumb" style="--ar:${ratioOf(drawn).toFixed(3)}">${optionThumb(n, drawn)}</span>` : '';
+    q('[data-hint]').textContent = !draw ? '' : drawn ? 'Drag on the page again to redo it.'
+      : 'Drag across the drawing on the page, from one corner to the other.';
+    outline(draw ? drawn : null);
+    q('[data-send]').disabled = sel === null || (draw && !drawn);
     const on = scroll && q('.pk-box.on');
     if (on) on.scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
@@ -304,10 +324,40 @@ function openPicker(n, first = null) {
     else if (['ArrowLeft', 'ArrowRight'].includes(e.key)) e.stopImmediatePropagation();
   };
   addEventListener('keydown', keys, true);
-  all('[data-pick]', b => b.onclick = () => { sel = +b.dataset.pick; paint(b.classList.contains('pk-box') ? false : true); });
+  all('[data-pick]', b => b.onclick = () => {
+    sel = b.dataset.pick;
+    paint(!b.classList.contains('pk-box'));
+    if (sel === 'draw' && innerWidth <= 900) q('.pk').scrollTop = 0;   // the page is above the choices
+  });
+
+  all('.im[data-pid]', im => im.onpointerdown = e => {
+    if (sel !== 'draw' || e.button) return;
+    e.preventDefault();
+    const pid = im.dataset.pid, [x1, y1, x2, y2] = pageFrame(n.page_geometry[pid]), r = im.getBoundingClientRect();
+    const at = v => [clamp(x1 + (v.clientX - r.left) / r.width * (x2 - x1), x1, x2),
+                     clamp(y1 + (v.clientY - r.top) / r.height * (y2 - y1), y1, y2)].map(Math.round);
+    const [ax, ay] = at(e);
+    let b = null;
+    im.setPointerCapture(e.pointerId);
+    im.onpointermove = v => {
+      const [x, y] = at(v);
+      b = [Math.min(ax, x), Math.min(ay, y), Math.max(ax, x), Math.max(ay, y)];
+      outline({ pid, box: b });
+    };
+    im.onpointerup = im.onpointercancel = v => {
+      im.onpointermove = im.onpointerup = im.onpointercancel = null;
+      // A click or an interrupted gesture leaves the previous box in place.
+      if (v.type === 'pointerup' && b && b[2] - b[0] >= 20 && b[3] - b[1] >= 20) drawn = { pid, box: b };
+      paint(false);
+    };
+  });
+
   q('[data-close]').onclick = close;
-  q('[data-draw]').onclick = () => { close(); EDITING = true; select(n.id); render(); };
-  q('[data-send]').onclick = () => chooseDrawing(n.id, sel === -1 ? null : { page: opts[sel].pid, box: opts[sel].box }, close);
+  q('[data-send]').onclick = () => {
+    if (sel === 'none') return chooseDrawing(n.id, null, 'rejected', close);
+    const o = sel === 'draw' ? drawn : opts[+sel];
+    chooseDrawing(n.id, { page: o.pid, box: o.box }, sel === 'draw' ? 'corrected' : 'accepted', close);
+  };
   paint(); q('[data-close]').focus();
 }
 

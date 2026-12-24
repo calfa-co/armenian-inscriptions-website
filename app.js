@@ -1279,7 +1279,7 @@ function describe(n, p) {
   if (p.crop && n.page_geometry[p.crop.page]) rows.push(`<div class="cf-row"><b>Drawing</b>
     <div class="cf-crop" style="--ar:${ratioOf(p.crop).toFixed(3)}">${optionThumb(n, { pid: p.crop.page, box: p.crop.box })}</div></div>`);
   else if (p.crop_status) rows.push(`<div class="cf-row"><b>Drawing</b>
-    <div class="cf-now">${esc({ rejected: 'none of the drawings belongs to this notice', accepted: 'confirmed',
+    <div class="cf-now">${esc({ rejected: 'this notice has no drawing', accepted: 'confirmed',
       unreviewed: 'left open' }[p.crop_status] || p.crop_status)}</div></div>`);
   if (p.review_status) rows.push(`<div class="cf-row"><b>Notice marked</b>
     <div class="cf-now">${esc({ reviewed: 'checked against the printed page', needs_attention: 'flagged for review',
@@ -1333,8 +1333,7 @@ async function submit(id, change, title, done) {
   });
 }
 const validate = id => submit(id, { review_status: 'reviewed' }, 'Validate this notice');
-const chooseDrawing = (id, crop, done) =>
-  submit(id, crop ? { crop, crop_status: 'accepted' } : { crop: null, crop_status: 'rejected' }, 'Propose this drawing', done);
+const chooseDrawing = (id, crop, crop_status, done) => submit(id, { crop, crop_status }, 'Propose this choice', done);
 
 async function sendToGitHub(id) {
   const n = BYID.get(id), p = PENDING[id];
