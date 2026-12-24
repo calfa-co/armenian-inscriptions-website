@@ -46,6 +46,7 @@ const photoURL = pid => {
 
 // ---------------------------------------------------------------- state
 let NOTICES = [], BYID = new Map(), CORR = {}, VIEW = [], SEL = null, LOADED = false;
+let MISSING = null;   // an identifier in the address that matches no notice
 let F = { vol: '', status: '', flag: '', q: '' };
 let sortKey = 'volume', sortAsc = true, page = 0;
 // The edit session. It starts from one notice's Edit button and follows the
@@ -110,8 +111,7 @@ const effCrop = n => {
   if (cropStatusOf(n) === 'rejected') return null;
   return n.yolo_box ? { page: n.pages[0], box: n.yolo_box.box } : null;
 };
-const cropState = n => humanCrop(n) ? 'human'
-  : cropStatusOf(n) === 'rejected' ? 'none' : n.yolo_pairing;
+const cropState = n => humanCrop(n) || cropStatusOf(n) === 'rejected' ? 'human' : n.yolo_pairing;
 const cropSource = n => humanCrop(n) ? 'editor' : effCrop(n) ? 'detector' : null;
 
 const UNBAL = t => {
@@ -120,24 +120,6 @@ const UNBAL = t => {
 };
 const HAS_NOTATION = t => /[⎡⎣\[]/.test(t) || t.includes('...') || t.includes('/');
 const REQUIRED = ['monument', 'description', 'transcription', 'nb_lignes'];
-
-// Who checked it, as the data records it.
-const byWhom = n => {
-  const c = CORR[n.id];
-  if (!c || !c.updated_by || c.updated_by === 'local') return '';
-  const who = c.updated_by === 'pre-github' ? 'before GitHub' : c.updated_by;
-  return `${who}${c.updated_at ? ', ' + c.updated_at.slice(0, 10) : ''}`
-    + (c.approved_by ? ` · approved by ${c.approved_by}` : '');
-};
-// Crop-only changes never count as "corrected": the text is what is certified.
-const STATUS = n => {
-  const rv = reviewOf(n), ed = anyEdit(n);
-  if (rv === 'needs_attention') return ['warn', 'Flagged for review', 'flagged for review'];
-  if (rv === 'reviewed') return ed ? ['ok', 'Checked · corrected', 'checked, corrected']
-                                   : ['ok', 'Checked against the scan', 'checked against the scan'];
-  return ed ? ['human', 'Partly corrected · not yet proofread', 'partly corrected, not yet proofread']
-            : ['', 'Machine-read · not yet proofread', 'machine-read, not yet proofread'];
-};
 
 // ---------------------------------------------------------------- volumes
 // Read off each volume's own title page: the scholarly titles of the Divan.
@@ -300,7 +282,7 @@ const permalink = n => `${SITE}#/notice/${encodeURIComponent(n.id)}`;
 // ---------------------------------------------------------------- home
 const stats = rows => {
   const s = { n: rows.length, reviewed: 0, attention: 0, edited: 0,
-              noTr: 0, unbal: 0, missing: 0, ambiguous: 0, noDet: 0, human: 0 };
+              noTr: 0, unbal: 0, missing: 0, ambiguous: 0, auto: 0, noDet: 0, human: 0 };
   for (const r of rows) {
     const rv = reviewOf(r);
     if (rv === 'reviewed') s.reviewed++;
@@ -312,6 +294,7 @@ const stats = rows => {
     if (!REQUIRED.every(k => eff(r, k).trim())) s.missing++;
     const cs = cropState(r);
     if (cs === 'ambiguous') s.ambiguous++;
+    if (cs === 'auto') s.auto++;
     if (cs === 'none') s.noDet++;
     if (cs === 'human') s.human++;
   }
@@ -319,23 +302,27 @@ const stats = rows => {
 };
 const VOLS = () => [...new Set(NOTICES.map(n => n.volume))].sort((a, b) => a - b);
 
+// Proofread notices whose drawing has been confirmed; one a day on the home page.
+// The images are cut out beforehand by tools/make-featured.py.
+const FEATURED = ['v5-n26', 'v5-n48', 'v5-n3', 'v5-n22', 'v2-n2', 'v3-n1'];
+
 function renderHome() {
   const all = stats(NOTICES), vols = VOLS();
   $('#figures').hidden = true;
-  $('.silver span').innerHTML = `Texts were machine-read from the printed volumes and may contain errors;
-    ${fmtN(all.reviewed)} have been checked by specialists so far. The page scan is authoritative.
-    <a href="#/about/method">About the data</a>`;
-  $('#vol-table tbody').innerHTML = vols.map(v => {
-    const [title, , year] = VOLUMES[v] || ['', '', ''];
-    const [en, ed] = VOL_EN[v] || ['', ''];
-    const cnt = NOTICES.filter(n => n.volume === v).length;
-    return `<tr class="go" data-vol="${esc(v)}">
-      <td><b>${roman(v)}</b></td>
-      <td><span class="arm">${esc(title)}</span><span class="sub">${esc(en)}</span></td>
-      <td>${esc(ed)}</td><td class="r">${year}</td><td class="r">${fmtN(cnt)}</td></tr>`;
+  $('#home-note').innerHTML = `${fmtN(all.reviewed)} notices have been proofread so far. The others were read from the scans
+    automatically and may contain errors; the printed page is authoritative. <a href="#/about/method">About the data</a>`;
+  $('#vol-list').innerHTML = vols.map(v => {
+    const [title, , year] = VOLUMES[v] || ['', '', ''], [en] = VOL_EN[v] || [''];
+    return `<a class="vol" href="#/browse?vol=${esc(v)}"><b>${roman(v)}</b>
+      <span class="vol-t"><span class="arm">${esc(title)}</span><small>${esc(en)}</small></span>
+      <span class="vol-n">${fmtN(NOTICES.filter(n => n.volume === v).length)} notices<small>${year}</small></span></a>`;
   }).join('');
-  $('#vol-table').querySelectorAll('[data-vol]').forEach(tr =>
-    tr.onclick = () => go(`#/browse?vol=${tr.dataset.vol}`));
+  const pool = FEATURED.map(id => BYID.get(id)).filter(Boolean);
+  const n = pool[Math.floor(Date.now() / 864e5) % pool.length];
+  if (n) {
+    $('#home-feature').innerHTML = `<a href="#/notice/${esc(n.id)}"><img src="assets/featured/${n.id}.png" alt="Facsimile drawing of ${divanRef(n)}"></a>
+      <p><a href="#/notice/${esc(n.id)}">${divanRef(n)}</a><span>${esc((VOL_EN[n.volume] || [''])[0])}</span></p>`;
+  }
 }
 
 // Calfa's other heritage projects, as the manuscript catalogue lists them.
@@ -370,57 +357,54 @@ function renderFooters() {
     </div>
     <div class="f-also">Also by Calfa: ${OTHER_PROJECTS.map(p =>
       `<a href="${p.url}" target="_blank" rel="noopener" title="${esc(p.name)}">${esc(p.short)}</a>`).join(' · ')}</div>`;
-  document.querySelectorAll('footer.site .wrap').forEach(f => f.innerHTML = html);
+  document.querySelectorAll('footer.site').forEach(f => f.innerHTML = html);
 }
 
 // ---------------------------------------------------------------- dashboard
 const FLAGS = {
   unbalanced: ['Unbalanced brackets', 'an opening sign with no match'],
-  no_transcription: ['No transcription', 'the extraction returned no text'],
+  no_transcription: ['No text', 'nothing was read from the page'],
   missing_fields: ['Missing fields', 'lemma, description, lines or text absent'],
   notation: ['With editorial signs', 'text contains ⎡⎤ ⎣⎦ [ ] … /'],
-  crop_ambiguous: ['Facsimile box ambiguous', 'drawings and notices did not match on the page'],
-  crop_none: ['No facsimile detected', 'the detector found no drawing'],
-  crop_auto: ['Facsimile box auto-paired', 'paired in reading order'],
-  crop_human: ['Facsimile box set by hand', 'adjusted by an editor'],
+  crop_ambiguous: ['Drawing to choose', 'the page has drawings, none matched to the notice yet'],
+  crop_none: ['No drawing found', 'look for one on the page, or mark the notice as having none'],
+  crop_auto: ['Drawing to confirm', 'matched automatically, in reading order'],
+  crop_human: ['Drawing confirmed', 'chosen or adjusted by a specialist'],
   edited: ['Corrected', 'at least one field changed by a specialist'],
   pending: ['My corrections, not submitted', 'saved in this browser only: open each and press Send to GitHub'],
   awaiting: ['My corrections, submitted', 'GitHub issue opened, awaiting validation or review by an editor'],
 };
 
 function renderDash() {
-  const all = stats(NOTICES);
-  const un = all.n - all.reviewed - all.attention;
+  const all = stats(NOTICES), pc = x => 100 * x / all.n;
   $('#dash-progress').innerHTML = `
-    <div class="progress"><i class="p-rev" style="width:${100 * all.reviewed / all.n}%"></i>
-      <i class="p-att" style="width:${100 * all.attention / all.n}%"></i></div>
+    <p class="big"><b>${fmtN(all.reviewed)}</b> of ${fmtN(all.n)} notices proofread</p>
+    <div class="progress"><i class="p-rev" style="width:${pc(all.reviewed)}%"></i><i class="p-att" style="width:${pc(all.attention)}%"></i></div>
     <div class="key">
-      <button data-st="reviewed"><em style="background:var(--ok)"></em><b>${fmtN(all.reviewed)}</b> checked</button>
-      <button data-st="needs_attention"><em style="background:var(--warn)"></em><b>${fmtN(all.attention)}</b> flagged</button>
-      <button data-st="unreviewed"><em style="background:var(--rule-soft)"></em><b>${fmtN(un)}</b> not yet checked</button>
-      <button data-st="edited"><b>${fmtN(all.edited)}</b> corrected</button>
+      <button data-st="reviewed">See them</button>
+      ${all.attention ? `<button data-st="needs_attention">${fmtN(all.attention)} under review</button>` : ''}
     </div>`;
   $('#dash-progress').querySelectorAll('[data-st]').forEach(b =>
     b.onclick = () => go(`#/browse?status=${b.dataset.st}`));
   const unsent = Object.values(PENDING).filter(p => !p.proposed_at).length;
   const sent = Object.values(PENDING).filter(p => p.proposed_at).length;
   const q = [
-    ['unbalanced', all.unbal], ['no_transcription', all.noTr], ['missing_fields', all.missing],
-    ['crop_ambiguous', all.ambiguous], ['crop_none', all.noDet], ['edited', all.edited],
+    ['crop_ambiguous', all.ambiguous], ['crop_auto', all.auto], ['unbalanced', all.unbal],
+    ['no_transcription', all.noTr], ['missing_fields', all.missing], ['crop_none', all.noDet],
     ...(unsent ? [['pending', unsent]] : []), ...(sent ? [['awaiting', sent]] : []),
   ];
-  $('#queues').innerHTML = `<thead><tr><th>Queue</th><th></th><th class="r">Notices</th></tr></thead><tbody>` +
+  $('#queues').innerHTML = `<thead><tr><th>To do</th><th class="small"></th><th class="r">Notices</th></tr></thead><tbody>` +
     q.map(([k, c]) => `<tr class="go" data-flag="${k}"><td><a href="#/browse?flag=${k}">${esc(FLAGS[k][0])}</a></td>
       <td class="small">${esc(FLAGS[k][1])}</td><td class="r">${fmtN(c)}</td></tr>`).join('') + '</tbody>';
   $('#queues').querySelectorAll('[data-flag]').forEach(tr =>
     tr.onclick = e => { if (e.target.tagName !== 'A') go(`#/browse?flag=${tr.dataset.flag}`); });
-  $('#dash-vols').innerHTML = `<thead><tr><th>Vol.</th><th class="r">Notices</th><th class="r">Checked</th>
-    <th class="r">Flagged</th><th class="r">No text</th><th class="r">Unbalanced</th></tr></thead><tbody>` +
+  $('#dash-vols').innerHTML = `<thead><tr><th>Vol.</th><th class="r">Notices</th><th class="r">Proofread</th>
+    <th class="r">Drawings to choose</th><th class="r">Drawings to confirm</th></tr></thead><tbody>` +
     VOLS().map(v => {
       const s = stats(NOTICES.filter(n => n.volume === v));
       return `<tr class="go" data-vol="${esc(v)}"><td><b>${roman(v)}</b> <span class="small">${esc((VOL_EN[v] || [''])[0])}</span></td>
-        <td class="r">${fmtN(s.n)}</td><td class="r">${fmtN(s.reviewed)}</td><td class="r">${fmtN(s.attention)}</td>
-        <td class="r">${fmtN(s.noTr)}</td><td class="r">${fmtN(s.unbal)}</td></tr>`;
+        <td class="r">${fmtN(s.n)}</td><td class="r">${fmtN(s.reviewed)}</td><td class="r">${fmtN(s.ambiguous)}</td>
+        <td class="r">${fmtN(s.auto)}</td></tr>`;
     }).join('') + '</tbody>';
   $('#dash-vols').querySelectorAll('[data-vol]').forEach(tr =>
     tr.onclick = () => go(`#/browse?vol=${tr.dataset.vol}`));
@@ -524,20 +508,20 @@ function setFilter(change) {
   page = 0;
   endEdit(false);
   if (VIEWNAME !== 'browse') { showView('browse'); SEL = null; clearSelection(); }
+  else if (SEL) clearSelection();
   apply();
 }
 
 // ---------------------------------------------------------------- list
 const incipit = n => (pub(n, 'transcription').split(/\/|\n/)[0] || '').trim();
 
-function rowTags(n) {
-  const out = [];
-  const rv = reviewOf(n);
-  if (rv === 'reviewed') out.push('<span class="tag t-ok">checked</span>');
-  if (rv === 'needs_attention') out.push('<span class="tag t-warn">flagged</span>');
-  if (anyEdit(n)) out.push('<span class="tag t-human">corrected</span>');
-  if (PENDING[n.id]) out.push(`<span class="tag t-human">${PENDING[n.id].proposed_at ? 'submitted' : 'not submitted'}</span>`);
-  return out.join('');
+// One mark at most per row, and none for the ordinary case.
+function rowMark(n) {
+  const p = PENDING[n.id], rv = reviewOf(n);
+  if (p) return `<span class="row-mark mine">${p.proposed_at ? 'Submitted' : 'Not submitted'}</span>`;
+  if (rv === 'reviewed') return `<span class="row-mark done" title="Proofread">${ICON.check}</span>`;
+  if (rv === 'needs_attention') return '<span class="row-mark">Under review</span>';
+  return '';
 }
 
 function render() {
@@ -547,9 +531,8 @@ function render() {
     return `<tr data-id="${esc(n.id)}" class="${n.id === SEL ? 'sel' : ''}">
       <td><div class="ref"><b>No. ${esc(pub(n, 'numero'))}</b><br>
         <span>${roman(n.volume)} · p. ${esc(pub(n, 'page'))}</span></div></td>
-      <td>${mon ? `<div class="mon">${esc(mon)}</div>` : ''}
-        ${inc ? `<div class="inc">${esc(inc)}</div>` : '<div class="void">no text</div>'}
-        ${rowTags(n)}</td>
+      <td>${rowMark(n)}${mon ? `<div class="mon">${esc(mon)}</div>` : ''}
+        ${inc ? `<div class="inc">${esc(inc)}</div>` : '<div class="void">No text</div>'}</td>
     </tr>`;
   }).join('');
 
@@ -557,17 +540,30 @@ function render() {
     ? `${fmtN(NOTICES.length)} notices` : `${fmtN(VIEW.length)} of ${fmtN(NOTICES.length)}`;
 
   const pages = Math.max(1, Math.ceil(VIEW.length / PAGE_SIZE));
-  $('#pager').innerHTML = `<button class="btn sm" ${page === 0 ? 'disabled' : ''} id="prev">&larr; Previous</button>
+  $('#pager').innerHTML = `<button class="b b-sm" ${page === 0 ? 'disabled' : ''} id="prev" aria-label="Previous page">${ICON.left}</button>
      <span>${VIEW.length ? start + 1 : 0}&ndash;${Math.min(start + PAGE_SIZE, VIEW.length)} of ${fmtN(VIEW.length)}
        · <a href="#/data${filterQS() ? filterQS() + '&' : '?'}scope=results">Export</a></span>
-     <button class="btn sm" ${page >= pages - 1 ? 'disabled' : ''} id="next">Next &rarr;</button>`;
+     <button class="b b-sm" ${page >= pages - 1 ? 'disabled' : ''} id="next" aria-label="Next page">${ICON.right}</button>`;
   $('#prev').onclick = () => { page--; render(); syncHash(); $('#scroll').scrollTop = 0; };
   $('#next').onclick = () => { page++; render(); syncHash(); $('#scroll').scrollTop = 0; };
 
+  renderVolNav();
+  if (MISSING) $('#empty').innerHTML = `<p>No notice with the identifier <code>${esc(MISSING)}</code>.</p>`;
   document.querySelectorAll('.rows thead th[data-sort]').forEach(th => {
     th.classList.toggle('sorted', th.dataset.sort === sortKey);
     th.querySelector('.caret').innerHTML = sortAsc ? '&#9650;' : '&#9660;';
   });
+}
+
+// The volumes with the number of notices each holds in the current results.
+function renderVolNav() {
+  const by = {}, rows = filtered({ ...F, vol: '' });
+  for (const n of rows) by[n.volume] = (by[n.volume] || 0) + 1;
+  const item = (v, num, name, c) => `<button data-v="${v}" class="${F.vol === v ? 'on' : ''}" ${c ? '' : 'disabled'}>
+    <b>${num}</b><span>${name}</span><i>${fmtN(c)}</i></button>`;
+  $('#volnav').innerHTML = item('', '', 'All volumes', rows.length)
+    + VOLS().map(v => item(v, roman(v), esc((VOL_EN[v] || [''])[0]), by[v] || 0)).join('');
+  $('#volnav').querySelectorAll('[data-v]').forEach(b => b.onclick = () => setFilter({ vol: b.dataset.v }));
 }
 
 // ---------------------------------------------------------------- notation
@@ -597,11 +593,11 @@ function markup(t) {
 // split for display only, and only when every segment starts with one of the
 // two prefixes as printed; otherwise it is shown whole.
 function splitRefs(t) {
-  const idx = [...t.matchAll(/Հրատ\.|Լուսանկ\./g)].map(m => m.index);
+  const idx = [...t.matchAll(/Հրատ\.|Լուսանկ(?:\.|(?=\s*\d))/g)].map(m => m.index);
   if (!idx.length || t.slice(0, idx[0]).trim()) return null;
   const segs = idx.map((s, i) => t.slice(s, idx[i + 1] ?? t.length).trim());
   return { ed: segs.filter(s => s.startsWith('Հրատ.')).join('\n'),
-           ph: segs.filter(s => s.startsWith('Լուսանկ.')).join('\n') };
+           ph: segs.filter(s => s.startsWith('Լուսանկ')).join('\n') };
 }
 
 // ---------------------------------------------------------------- detail
@@ -609,11 +605,16 @@ const seg = (attr, opts, cur) => `<div class="grp">${opts.map(([v, lbl]) =>
   `<button data-${attr}="${v}" class="${cur === v ? 'on' : ''}">${lbl}</button>`).join('')}</div>`;
 
 function clearSelection() {
-  SEL = null;
+  const last = SEL;
+  SEL = MISSING = null;
   $('#empty').hidden = false; $('#work').hidden = true;
-  document.body.classList.remove('editing');
+  document.body.classList.remove('editing', 'has-notice');
+  leaveNotice();
   render();
   syncHash();
+  // Back from a notice, the list is where the reader left it.
+  const tr = last && document.querySelector(`#rows tr[data-id="${CSS.escape(last)}"]`);
+  if (tr) tr.scrollIntoView({ block: 'center' });
 }
 
 function citation(n) {
@@ -622,7 +623,7 @@ function citation(n) {
   const today = new Date().toISOString().slice(0, 10);
   return `Divan hay vimagrutʻyan ${roman(v)}${ed}, p. ${pub(n, 'page')}, no. ${pub(n, 'numero')}. `
     + `Corpus Inscriptionum Armenicarum Electronicum, Calfa, record ${n.id}, ${permalink(n)} `
-    + `(${STATUS(n)[2]}; accessed ${today}). CC BY-SA 4.0.`;
+    + `(${proofState(n).cite}; accessed ${today}). CC BY-SA 4.0.`;
 }
 
 function reportURL(n) {
@@ -643,67 +644,58 @@ function select(id, { keepEdit = true } = {}) {
   if (!n) {
     SEL = null;
     $('#empty').hidden = false; $('#work').hidden = true;
-    $('#empty').innerHTML = `<p>No notice with the identifier <code>${esc(id)}</code>.</p>`;
+    document.body.classList.add('has-notice');
+    MISSING = id;
     return;
   }
   if (id !== SEL && !keepEdit) EDITING = false;
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-  SEL = id;
+  SEL = id; MISSING = null;
   document.body.classList.toggle('editing', EDITING);
+  document.body.classList.add('has-notice');
   $('#empty').hidden = true; $('#work').hidden = false;
   document.querySelectorAll('#rows tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.id === id));
   syncHash();
 
   const idx = VIEW.indexOf(n);
-  const [scls, slabel] = STATUS(n);
-  const who = byWhom(n);
-  const ed = editedFields(n);
-  const mine = PENDING[id];
+  $('#read').hidden = EDITING; $('#desk').hidden = !EDITING;
+  if (EDITING) { leaveNotice(); renderDesk(n, idx); } else { leaveDesk(); renderNotice(n, idx); }
+  renderBanner();
+}
 
+// ------------------------------------------------- the proofreading desk
+// Fields on the left, the printed page on the right. Everything that serves
+// checking and correcting lives here, and only here.
+function renderDesk(n, idx) {
+  const mine = PENDING[n.id];
   $('#dtop').innerHTML = `
-    <div class="drow">
-      <div class="dhead">
-        <div class="cite-line">${volLine(n.volume)}</div>
-        <h2 class="ptitle">No. ${esc(eff(n, 'numero')) || '—'}</h2>
-        ${eff(n, 'monument') ? `<div class="lemma" title="Lemma: the opening words of the printed notice">${esc(eff(n, 'monument'))}</div>` : ''}
-        <div class="status"><b class="s-${scls}">${slabel}</b>${who && (reviewOf(n) !== 'unreviewed' || ed.length)
-          ? ` <span>— ${esc(who)}</span>` : ''}${ed.length
-          ? ` · <span>corrected: ${ed.map(k => LABEL[k].toLowerCase()).join(', ')}</span>` : ''}</div>
+    <div class="desk-top">
+      <h1><span>Proofreading</span>${divanRef(n)}</h1>
+      <div class="nt-steps">
+        <button class="b b-icon" id="st-prev" aria-label="Previous notice" ${idx > 0 ? '' : 'disabled'}>${ICON.left}</button>
+        <span>${idx >= 0 ? `${fmtN(idx + 1)} of ${fmtN(VIEW.length)}` : ''}</span>
+        <button class="b b-icon" id="st-next" aria-label="Next notice" ${idx >= 0 && idx < VIEW.length - 1 ? '' : 'disabled'}>${ICON.right}</button>
       </div>
-      <div class="dact">
-        <div class="stepper">
-          <button class="btn sm" id="st-prev" title="Previous result (←)" ${idx > 0 ? '' : 'disabled'}>&lsaquo;</button>
-          <span class="small pos">${idx >= 0 ? `${fmtN(idx + 1)} of ${fmtN(VIEW.length)}` : ''}</span>
-          <button class="btn sm" id="st-next" title="Next result (→)" ${idx >= 0 && idx < VIEW.length - 1 ? '' : 'disabled'}>&rsaquo;</button>
-        </div>
-        ${!EDITING && canValidate(n) ? '<button class="btn" id="validate-go" title="I have read this notice against the printed page and it is correct">Validate</button>' : ''}
-        ${EDITING ? '<button class="btn primary" id="edit-done">Done</button>'
-                  : '<button class="btn" id="edit-go" title="Correct this notice (specialists)">Edit</button>'}
-        <div class="menu"><button class="btn" id="cite-btn">Cite</button>
-          <div class="pop cite-pop" id="cite-pop" hidden>
-            <div class="cite-text" id="cite-text">${esc(citation(n))}</div>
-            <hr><button id="cite-copy">Copy citation</button><button id="link-copy">Copy link</button>
-          </div></div>
-        <div class="menu"><button class="btn" id="more-btn" title="More" aria-label="More actions">&middot;&middot;&middot;</button>
-          <div class="pop" id="more-pop" hidden>
-            <button id="dl-json">Download JSON</button>
-            <button id="dl-csv">Download CSV</button>
-            <a href="${pageURL(effCrop(n) ? effCrop(n).page : n.pages[0])}" target="_blank" rel="noopener">Open page scan</a>
-            ${CFG.propose ? `<hr><a href="${esc(reportURL(n))}" target="_blank" rel="noopener">Report a problem</a>` : ''}
-          </div></div>
-        <span class="flash" id="flash"></span>
+      <div class="desk-act">
+        <span class="saved flash" id="saved">Saved</span>
+        ${CFG.propose && mine ? `<button class="b b-main" id="pb-send">${mine.proposed_at ? 'Send again' : 'Send to GitHub'}</button>`
+          : canValidate(n) ? `<button class="b b-main" id="validate-go" title="I have read this notice against the printed page and it is correct">${ICON.check}No errors, validate</button>` : ''}
+        <button class="b" id="edit-done">${ICON.close}Close</button>
       </div>
     </div>
-    ${EDITING ? editBar(n) : ''}`;
-
-  if (EDITING) renderEditText(n); else renderReadText(n, mine);
-  renderBanner();
+    ${editBar(n)}`;
+  renderEditText(n);
   // Open on the page the crop is actually on: a notice can span two pages.
-  const ec0 = effCrop(n);
-  const start = PV.pid && n.pages.includes(PV.pid) ? PV.pid
-    : (ec0 && n.pages.includes(ec0.page) ? ec0.page : n.pages[0]);
-  renderPage(n, start);
-  wireTop(n, idx);
+  const ec = effCrop(n);
+  renderPage(n, PV.pid && n.pages.includes(PV.pid) ? PV.pid
+    : (ec && n.pages.includes(ec.page) ? ec.page : n.pages[0]));
+  wireDesk(n, idx);
+}
+
+function leaveDesk() {
+  if (PV.off) { PV.off(); PV.off = null; }
+  if (PV.ro) { PV.ro.disconnect(); PV.ro = null; }
+  $('#dtop').innerHTML = $('#pane-text').innerHTML = $('#pane-page').innerHTML = '';
 }
 
 function editBar(n) {
@@ -712,74 +704,34 @@ function editBar(n) {
     <div class="seg"><label>Text</label>${seg('rev',
       [['unreviewed', 'Not checked'], ['reviewed', 'Checked'], ['needs_attention', 'Flag']],
       reviewOf(n))}</div>
-    <div class="seg"><label>Facsimile box</label>${seg('crop',
-      [['unreviewed', '&mdash;'], ['accepted', 'Correct'], ['corrected', 'Adjusted'], ['rejected', 'None']],
-      cropStatusOf(n))}</div>
     ${mine && mine.review_status === 'reviewed' && !(CORR[n.id] || {}).review_status
       ? '<span class="auto-rev" title="Correcting the text marks it checked. Change it if you only fixed part of it.">checked by your edit</span>' : ''}
-    ${CFG.propose && mine ? `<button class="btn sm primary" id="pb-send">${mine.proposed_at ? 'Send again' : 'Send to GitHub'}</button>` : ''}
-    <span class="saved flash" id="saved">Saved</span>
     <span class="note">${CFG.propose
       ? 'Changes stay in this browser until you send them as a GitHub issue (a GitHub account is required).'
       : 'Changes are saved to this computer.'}</span>
   </div>`;
 }
 
-function wireTop(n, idx) {
-  const step = d => {
-    const m = VIEW[idx + d];
-    if (!m) return;
-    const i = idx + d;
-    if (Math.floor(i / PAGE_SIZE) !== page) { page = Math.floor(i / PAGE_SIZE); render(); }
-    select(m.id);
-    const tr = document.querySelector(`#rows tr[data-id="${CSS.escape(m.id)}"]`);
-    if (tr) tr.scrollIntoView({ block: 'nearest' });
-  };
-  $('#st-prev').onclick = () => step(-1);
-  $('#st-next').onclick = () => step(1);
-  STEP = step;
-  const eg = $('#edit-go');
-  if (eg) eg.onclick = () => { EDITING = true; select(n.id); render(); };
-  const ed = $('#edit-done');
-  if (ed) ed.onclick = () => endEdit(true);
+// Previous and next in the current results, from the reading view or the desk.
+const makeStep = idx => d => {
+  const m = VIEW[idx + d];
+  if (!m) return;
+  const i = idx + d;
+  if (Math.floor(i / PAGE_SIZE) !== page) { page = Math.floor(i / PAGE_SIZE); render(); }
+  select(m.id);
+  const tr = document.querySelector(`#rows tr[data-id="${CSS.escape(m.id)}"]`);
+  if (tr) tr.scrollIntoView({ block: 'nearest' });
+};
+
+function wireDesk(n, idx) {
+  STEP = makeStep(idx);
+  $('#st-prev').onclick = () => STEP(-1);
+  $('#st-next').onclick = () => STEP(1);
+  $('#edit-done').onclick = () => endEdit(true);
   const vg = $('#validate-go');
   if (vg) vg.onclick = () => validate(n.id);
-  const pop = (btn, el) => {
-    $(btn).onclick = e => {
-      e.stopPropagation();
-      const open = $(el).hidden;
-      document.querySelectorAll('.menu .pop').forEach(p => p.hidden = true);
-      $(el).hidden = !open;
-    };
-  };
-  pop('#cite-btn', '#cite-pop'); pop('#more-btn', '#more-pop');
-  $('#cite-pop').onclick = e => e.stopPropagation();
-  const flash = msg => {
-    const f = $('#flash'); if (!f) return;
-    f.textContent = msg; f.classList.add('show');
-    setTimeout(() => f.classList.remove('show'), 1400);
-  };
-  const copy = async (txt, msg) => {
-    try { await navigator.clipboard.writeText(txt); flash(msg); } catch (_) { prompt('Copy:', txt); }
-    document.querySelectorAll('.menu .pop').forEach(p => p.hidden = true);
-  };
-  $('#cite-copy').onclick = () => copy(citation(n), 'Citation copied');
-  $('#link-copy').onclick = () => copy(permalink(n), 'Link copied');
-  $('#dl-json').onclick = () => {
-    download(`${n.id}.json`, JSON.stringify({ meta: exportMeta([n], 'current'), records: [record(n, 'current')] }, null, 1), 'application/json');
-  };
-  $('#dl-csv').onclick = () => download(`${n.id}.csv`, toCSV([n], 'current'), 'text/csv');
-
   $('#dtop').querySelectorAll('[data-rev]').forEach(b =>
     b.onclick = () => save(n.id, { review_status: b.dataset.rev }));
-  $('#dtop').querySelectorAll('[data-crop]').forEach(b => b.onclick = () => {
-    const st = b.dataset.crop, ec = effCrop(n);
-    // "Correct" is a judgement about a specific rectangle. Pin it.
-    if (st === 'accepted' && ec) return save(n.id, { crop_status: st, crop: ec });
-    if (st === 'rejected') return save(n.id, { crop_status: st, crop: null });
-    if (st === 'unreviewed') return save(n.id, { crop_status: st, crop: null });
-    save(n.id, { crop_status: st });
-  });
   const send = $('#pb-send');
   if (send) send.onclick = () => propose(n.id);
 }
@@ -795,78 +747,6 @@ function endEdit(rerender) {
   if (rerender && SEL) select(SEL);
   if (rerender) render();
   renderBanner();
-}
-
-// ------------------------------------------------- reading view of a notice
-function renderReadText(n, mine) {
-  const cont = pref('ui.continuous') === '1';
-  const tr = pub(n, 'transcription');
-  const shown = cont ? tr.replace(/\s*\n\s*/g, ' ') : tr;
-  const mk = k => isEdited(n, k) ? '<span class="mk">corrected</span>' : '';
-  const machine = k => isEdited(n, k)
-    ? `<details class="machine"><summary>Machine reading</summary><div class="orig">${esc(n[k] || '—')}</div></details>` : '';
-  const lemma = pub(n, 'monument'), desc = pub(n, 'description');
-  const refs = pub(n, 'reference'), split = refs ? splitRefs(refs) : null;
-  const ec = effCrop(n), src = cropSource(n);
-  const c = CORR[n.id];
-
-  const dd = (v, cls = '') => v && String(v).trim()
-    ? `<dd class="${cls}">${esc(v)}</dd>` : '<dd><span class="void">—</span></dd>';
-
-  $('#pane-text').innerHTML = `
-    ${mine ? `<div class="unsent-note">${mine.proposed_at
-      ? 'Your submission for this notice was sent as a GitHub issue. It appears here once published: within minutes for members of the team, after review by an editor for other contributors.'
-      : 'You have changes to this notice saved in this browser only. Open it and press Send to GitHub to submit them.'}
-      <button class="link" id="un-edit">Edit</button>${mine.proposed_at ? '' : ' · <button class="link" id="un-discard">Discard</button>'}</div>` : ''}
-    <dl class="rec">
-      <dt>Location and description ${mk('monument') || mk('description')}</dt>
-      ${lemma || desc ? `<dd>${lemma ? `<b>${esc(lemma)}</b> ` : ''}${esc(desc)}</dd>` : dd('')}
-      ${machine('monument')}${machine('description')}
-
-      <dt class="tdt"><span>Text ${mk('transcription')}</span>
-        <span class="tbar">
-          <label><input type="checkbox" id="cont" ${cont ? 'checked' : ''}> Continuous text</label>
-          <details><summary>Signs</summary>
-            <div class="legend">${SIGNS.map(([g, d]) => `<span class="g">${esc(g)}</span><span>${esc(d)}</span>`).join('')}
-              <span></span><span class="small">The printed page is authoritative for every sign.</span></div>
-          </details>
-        </span></dt>
-      <dd class="block">${tr.trim() ? `<div class="text">${markup(shown)}</div>`
-        : '<span class="void">No transcription was extracted.</span>'}${machine('transcription')}</dd>
-
-      <dt>Lines ${mk('nb_lignes')}</dt>${dd(pub(n, 'nb_lignes'), 'short')}${machine('nb_lignes')}
-
-      ${split ? `
-        ${split.ed ? `<dt>Previous editions ${mk('reference')}</dt>${dd(split.ed)}` : ''}
-        ${split.ph ? `<dt>Photographs ${split.ed ? '' : mk('reference')}</dt>${dd(split.ph)}${photoStrip(n)}` : ''}`
-      : `<dt>References ${mk('reference')}</dt>${dd(refs)}${photoStrip(n)}`}
-      ${machine('reference')}
-
-      ${pub(n, 'note').trim() || isEdited(n, 'note') ? `<dt>Note ${mk('note')}</dt>${dd(pub(n, 'note'))}${machine('note')}` : ''}
-    </dl>
-
-    <div class="prov">
-      <span>Source</span><b>${volShort(n.volume)}${VOLUMES[n.volume] ? ` (${esc(surname(n.volume))} ${VOLUMES[n.volume][2]})` : ''}, p. ${esc(pub(n, 'page'))}, no. ${esc(pub(n, 'numero'))}</b>
-      <span>Page scan</span><b>${n.pages.map(p => `<a href="${pageURL(p)}" target="_blank" rel="noopener">${esc(p)}</a>`).join(', ')}</b>
-      <span>Facsimile box</span><b>${src === 'editor' ? 'adjusted by an editor' : src === 'detector' ? 'detected automatically'
-        : candidates(n, n.pages[0]).length ? 'drawings detected on the page, not yet matched' : 'none'}</b>
-      ${n.divan_picture ? `<span>Photograph box</span><b>${photoBoxes(n).length
-        ? (photoBoxes(n).some(b => PHOTO_NOTE[b.match]) ? 'matched from the printed number, to be checked' : 'matched from the printed number')
-        : 'photograph cited, not found on the plates'}</b>` : ''}
-      ${c && (c.review_status !== 'unreviewed' || anyEdit(n)) && byWhom(n) ? `<span>Corrections</span><b>${esc(byWhom(n))}</b>` : ''}
-      <span>Record</span><b>${esc(n.id)}</b>
-      ${CFG.propose ? `<span></span><b><a href="${esc(reportURL(n))}" target="_blank" rel="noopener">Report a problem</a>
-        · <a href="https://github.com/${CFG.propose}/issues?q=${encodeURIComponent('"' + n.id + '"')}" target="_blank" rel="noopener">Correction history</a></b>` : ''}
-    </div>`;
-
-  $('#cont').onchange = e => { pref('ui.continuous', e.target.checked ? '1' : '0'); renderReadText(n, mine); };
-  const ue = $('#un-edit');
-  if (ue) ue.onclick = () => { EDITING = true; select(n.id); render(); };
-  const ud = $('#un-discard');
-  if (ud) ud.onclick = () => {
-    if (!confirm('Discard your unsent changes to this notice?')) return;
-    delete PENDING[n.id]; savePending(); select(n.id); render();
-  };
 }
 
 // None of the signs is on a keyboard, and the corpus is defined by getting
@@ -890,23 +770,29 @@ function insertMark(el, open, close) {
   el.dataset.touched = '1';
 }
 
+// Changed by this visitor and not published yet.
+const isMine = (n, k) => {
+  const p = PENDING[n.id];
+  return !!(p && p.fields && k in p.fields && p.fields[k] !== pub(n, k));
+};
+
 function renderEditText(n) {
   const order = ['transcription', 'monument', 'description', 'nb_lignes', 'reference', 'note', 'page', 'numero'];
   $('#pane-text').innerHTML = `
     <div class="preview">${eff(n, 'transcription') ? markup(eff(n, 'transcription')) : '<span class="void">No transcription</span>'}</div>
     ${order.map(k => {
-      const v = eff(n, k), dirty = isEdited(n, k);
+      const v = eff(n, k), dirty = isMine(n, k), before = isEdited(n, k);
       const big = ['transcription', 'description', 'reference', 'note'].includes(k);
       const rows = k === 'transcription' ? 8 : k === 'description' ? 3 : 2;
       return `<div class="fld ${dirty ? 'dirty' : ''}" data-k="${k}">
         <label>${LABEL[k]}
-          ${dirty ? '<button class="rev">Revert</button>' : ''}
+          ${dirty || (CFG.api && before) ? '<button class="rev">Undo</button>' : ''}
           ${!String(v).trim() ? '<span class="empty-note">empty</span>' : ''}</label>
         ${big ? `<textarea rows="${rows}">${esc(v)}</textarea>` : `<input value="${esc(v)}">`}
         ${k === 'transcription' ? `<div class="marks">${MARKS.map(([o, c, lbl, tip], i) =>
           `<button data-m="${i}" title="${esc(tip)} — wraps the selection"><b>${esc(o + (c ? ' ' + c : ''))}</b>${esc(lbl)}</button>`
           ).join('')}</div>` : ''}
-        <div class="orig">Machine: ${esc(n[k] ?? '')}</div>
+        ${before ? `<details class="initial"><summary>Initial reading</summary><div>${esc(n[k] || '—')}</div></details>` : ''}
       </div>`;
     }).join('')}`;
 
@@ -930,16 +816,26 @@ function renderEditText(n) {
   });
 }
 
-const PAIRING_HELP = {
-  auto: 'the page had as many drawings as notices, so they were paired in reading order',
-  ambiguous: 'the counts did not match, so no box was assumed',
-  none: 'the detector found no drawing on this page',
-};
-
 // ------------------------------------------------- page viewer, in the pane
 // Proofreading is a comparison, so the page scales inside its own pane, next
 // to the text. The view state survives the re-render that follows every save.
 let PV = { pid: null, zoom: 'width', sl: 0, st: 0, scale: 1, off: null };
+
+function drawingBar(n, opts) {
+  const ec = effCrop(n), st = cropStatusOf(n), settled = !!humanCrop(n) || st !== 'unreviewed';
+  const say = st === 'rejected' ? 'This notice has no drawing.'
+    : settled ? (st === 'corrected' ? 'Box set by hand.' : 'Confirmed.')
+    : ec ? 'Matched automatically, to be confirmed.'
+    : opts.length ? 'Choose the drawing of this notice.' : 'None found on this page. Draw a box if there is one.';
+  return `<div class="dw">
+    <div class="dw-head"><h3>Drawing</h3><span>${say}</span>
+      ${ec && !settled ? `<button class="b b-sm b-main" id="crop-ok">Confirm drawing ${opts.findIndex(o => isCurrent(n, o)) + 1}</button>` : ''}
+      ${settled ? '<button class="b b-bare" id="draw-clear">Undo</button>' : ''}</div>
+    <div class="dw-row">${opts.map((o, i) => `<button data-opt="${i}" class="${isCurrent(n, o) ? 'on' : ''}"
+        style="--ar:${ratioOf(o).toFixed(3)}" aria-label="Use drawing ${i + 1}">${optionThumb(n, o)}<b>${i + 1}</b></button>`).join('')}
+      <button id="crop-remove" class="dw-none ${st === 'rejected' ? 'on' : ''}">No drawing</button></div>
+  </div>`;
+}
 
 function renderPage(n, pid) {
   const geo = n.page_geometry[pid];
@@ -956,22 +852,18 @@ function renderPage(n, pid) {
            title="${ec && ec.page === p ? 'the facsimile drawing is on this page' : ''}"
           >${esc(p.replace(/^CatInsc_\d+_0*/, 'scan '))}${ec && ec.page === p ? ' &#9679;' : ''}</button>`).join('')}</div>` : '';
 
-  const yolo = EDITING && pid === n.pages[0] ? n.yolo_boxes : [];
-  const cands = candidates(n, pid);
-  const isEff = b => ec && ec.page === pid && ec.box.join() === b.join();
+  const opts = drawingOptions(n), numOf = b => opts.findIndex(o => o.pid === pid && o.box.join() === b.join()) + 1;
   const pcBox = b => `left:${100 * b[0] / geo.width}%;top:${100 * b[1] / geo.height}%;` +
                      `width:${100 * (b[2] - b[0]) / geo.width}%;height:${100 * (b[3] - b[1]) / geo.height}%`;
   const effBox = ec && ec.page === pid
-    ? (EDITING
-      ? `<div class="bx edit" id="ebox" style="${pcBox(ec.box)}">
-          <label>${hc ? 'yours' : 'detector'}</label>
-          ${['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(h => `<span class="hd" data-h="${h}"></span>`).join('')}
-        </div>`
-      : `<div class="bx view" style="${pcBox(ec.box)}"></div>`)
-    : '';
+    ? `<div class="bx edit" id="ebox" style="${pcBox(ec.box)}">
+        <label>${numOf(ec.box) || ''}</label>
+        ${['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(h => `<span class="hd" data-h="${h}"></span>`).join('')}
+      </div>` : '';
 
   $('#pane-page').innerHTML = `
     <div class="pagecard">
+      ${drawingBar(n, opts)}
       <div class="pvtools">
         <h3>Printed page</h3>
         <div class="seg2" id="zoom">
@@ -982,35 +874,20 @@ function renderPage(n, pid) {
         ${tabs}
         <a class="vopen" href="${pageURL(pid)}" target="_blank" rel="noopener">Full scan &#8599;</a>
       </div>
-      ${ec ? cropStrip(n, ec) : cands.length ? candStrip(n, pid, cands) : ''}
       <div class="pageview" id="pv"><div class="stage" id="stage">
         <img src="${pageURL(pid)}" alt="Page ${esc(pid)}" draggable="false">
-        ${yolo.filter(b => !isEff(b.box)).map(b =>
-          `<div class="bx" data-box="${b.box.join(',')}" style="${pcBox(b.box)}"
-             title="detection, confidence ${b.conf} — click to use this box"><label>${b.conf}</label></div>`).join('')}
+        ${opts.filter(o => o.pid === pid && !isCurrent(n, o)).map(o =>
+          `<div class="bx" data-box="${o.box.join(',')}" style="${pcBox(o.box)}"
+             title="Click if this is the drawing of the notice"><label>${numOf(o.box)}</label></div>`).join('')}
         ${effBox}
-        ${cands.map(b => `<div class="bx cand" style="${pcBox(b.box)}"></div>`).join('')}
       </div></div>
-      ${EDITING ? `<div class="pvmeta">
-        <span>${esc(pid)} · ${geo.width}&times;${geo.height} px</span>
-        <span title="${PAIRING_HELP[n.yolo_pairing] || ''}">${yolo.length} detection(s), pairing ${esc(n.yolo_pairing)}</span>
-        <span><kbd>Shift</kbd>+drag: new box${ec ? ' · <kbd>Del</kbd>: remove' : ''}</span>
-        ${ec ? '<button class="btn sm" id="crop-remove" title="No facsimile for this notice, or the box is on the wrong drawing">No facsimile</button>' : ''}
-        ${hc ? '<button class="btn sm" id="draw-clear">Reset box</button>' : ''}
-        ${!ec && cropStatusOf(n) === 'rejected' && yolo.length ? '<button class="btn sm" id="crop-restore">Show detections</button>' : ''}
+      <div class="pvmeta">
+        <span><kbd>Shift</kbd> + drag to draw a box${ec ? ', <kbd>Del</kbd> to remove it' : ''}</span>
+        <span>${esc(pid)}</span>
       </div>
-      ${!ec ? `<div class="nocrop">${cropStatusOf(n) === 'rejected' ? 'Marked as having no facsimile'
-          : yolo.length ? 'No box paired — click a detection' : 'No drawing detected on this page'}</div>` : ''}` : ''}
-      ${ec && ec.page !== pid ? `<div class="nocrop">The facsimile drawing is on ${esc(ec.page)}</div>` : ''}
     </div>`;
 
   wirePage(n, pid, geo);
-  $('#pane-page').querySelectorAll('[data-ci]').forEach(b => b.onclick = () => {
-    const i = +b.dataset.ci, box = cands[i].box, pv = $('#pv');
-    $('#stage').querySelectorAll('.bx.cand').forEach((el, j) => el.classList.toggle('hi', j === i));
-    $('#pane-page').querySelectorAll('[data-ci]').forEach((el, j) => el.classList.toggle('on', j === i));
-    pv.scrollTo({ top: Math.max(0, box[1] * PV.scale - 30), left: Math.max(0, box[0] * PV.scale - 30), behavior: 'smooth' });
-  });
 }
 
 // A crop is coordinates, so the browser cuts it out of the page scan with CSS.
@@ -1020,17 +897,10 @@ const cropWin = (g, pid, [x1, y1, x2, y2], src = pageURL(pid), alt = `Facsimile 
     <img src="${src}" alt="${esc(alt)}"
          style="width:${100 * g.width / cw}%;left:${-100 * x1 / cw}%;top:${-100 * y1 / ch}%"></div>`;
 };
-function cropStrip(n, ec) {
-  const g = n.page_geometry[ec.page];
-  if (!g) return '';
-  return `<div class="cropstrip">
-    <span class="cap">Facsimile drawing · ${cropSource(n) === 'editor' ? 'box adjusted by an editor' : 'detected automatically'}</span>
-    ${cropWin(g, ec.page, ec.box)}</div>`;
-}
 // Photographs: the plate's printed number was read and matched to the notice's
 // reference ("Լուսանկ. տախտ. I, 1"). Like a facsimile, a photograph is only
 // coordinates on the plate scan, in `divan_picture`; its `pairing` says how sure the match is.
-const PHOTO_OK = ['auto', 'plate_fixed', 'fuzzy', 'number_only', 'notice_only', 'notice_differs', 'plate'];
+const PHOTO_OK = ['auto', 'plate_fixed', 'fuzzy', 'number_only', 'notice_only', 'notice_differs', 'plate', 'content'];
 const photoBoxes = n => ((n.divan_picture || {}).boxes || []).filter(b => PHOTO_OK.includes(b.match));
 const PHOTO_NOTE = {
   plate_fixed: b => `printed on plate ${b.plate}; the notice cites ${b.cited}`,
@@ -1040,49 +910,10 @@ const PHOTO_NOTE = {
   notice_only: b => b.cited ? `the caption names this notice; the notice cites ${b.cited}: to be checked`
     : `found by the notice number in its caption`,
   notice_differs: b => `the caption names notice ${(b.notices || []).join(', ')}: to be checked`,
+  // vols. 5-7: given by hand, the inscription on the photograph being the notice's
+  content: b => b.cited ? `identified by its inscription; the notice cites ${b.cited}`
+    : `identified by its inscription; the notice does not cite it`,
 };
-function photoStrip(n) {
-  const bs = photoBoxes(n);
-  if (!bs.length) return '';
-  return `<dd class="photos">${bs.map(b => {
-    const g = n.divan_picture.geometry[b.page];
-    if (!g) return '';
-    const note = PHOTO_NOTE[b.match];
-    // vol. 3: 29ա (`bis`); vol. 5: 65բ (`letter`); a view cited as a whole plate has no number
-    const num = b.number == null ? '' : `${b.number}${b.letter || (b.bis ? 'ա' : '')}`;
-    // A plate printed sideways has `angle` ±90: the crop is turned upright by that many degrees.
-    const cw = b.box[2] - b.box[0], ch = b.box[3] - b.box[1];
-    const turned = Math.abs(b.angle || 0) === 90;
-    // One height for all, taller for a narrow print; a wide one shrinks to the column, keeping its shape.
-    const ar = turned ? ch / cw : cw / ch;
-    const w = Math.round((ar < 0.45 ? 260 : 170) * ar);
-    const crop = cropWin(g, b.page, b.box, photoURL(b.page), `Photograph ${num}${b.plate == null ? '' : `${num ? ', ' : ''}plate ${b.plate}`}`);
-    return `<figure class="${note ? 'check' : ''}" style="width:min(100%, ${w + 8}px)">
-      <a href="${photoURL(b.page)}" target="_blank" rel="noopener" title="Open the whole plate">${turned
-        ? `<div class="turnwin" style="aspect-ratio:${ch} / ${cw}"><div class="turned" style="width:${100 * cw / ch}%;transform:translate(-50%,-50%) rotate(${b.angle}deg)">${crop}</div></div>`
-        : crop}</a>
-      <figcaption>${b.plate == null   // vol. 7: unnumbered plates, photographs numbered only
-        ? `Photograph ${esc(num)}` : `Plate ${esc(b.plate)}${num ? `, no. ${esc(num)}` : ''}`}${note ? `<br><span>${esc(note(b))}</span>` : ''}</figcaption>
-    </figure>`;
-  }).join('')}</dd>`;
-}
-
-// When the detector found drawings on the page but could not tell which one
-// belongs to this notice, the reader still gets to see them - as candidates,
-// never as the notice's own facsimile.
-const candidates = (n, pid) => !EDITING && !effCrop(n) && cropStatusOf(n) !== 'rejected'
-  && pid === n.pages[0] ? (n.yolo_boxes || []) : [];
-// The thumbnails share one height, chosen so that together they fill the width
-// of the strip: --sum is the sum of their aspect ratios (see style.css).
-function candStrip(n, pid, boxes) {
-  const g = n.page_geometry[pid];
-  const sum = boxes.reduce((s, { box: [x1, y1, x2, y2] }) => s + (x2 - x1) / (y2 - y1), 0);
-  return `<div class="cropstrip cands">
-    <span class="cap">${boxes.length} drawing${boxes.length > 1 ? 's' : ''} detected on this page · not yet matched to this notice</span>
-    <div class="cands-row" style="--k:${boxes.length};--sum:${sum.toFixed(3)}">${boxes.map((b, i) =>
-      `<button class="cand" data-ci="${i}" title="Show on the page">${cropWin(g, pid, b.box)}</button>`).join('')}</div></div>`;
-}
-
 function wirePage(n, pid, geo) {
   const pv = $('#pv'), stage = $('#stage');
 
@@ -1090,7 +921,8 @@ function wirePage(n, pid, geo) {
   // with ctrlKey, which must be prevented or the browser zooms itself.
   const fitScale = () => Math.min((pv.clientWidth - 20) / geo.width,
                                   (pv.clientHeight - 20) / geo.height);
-  const widthScale = () => (pv.clientWidth - 20) / geo.width;
+  const frame = pageFrame(geo);
+  const widthScale = () => (pv.clientWidth - 20) / (frame[2] - frame[0]);
   const paintScale = () => {
     stage.style.width = Math.round(geo.width * PV.scale) + 'px';
     $('#zoom').querySelectorAll('button').forEach(b =>
@@ -1101,6 +933,10 @@ function wirePage(n, pid, geo) {
     PV.zoom = z;
     PV.scale = z === 'fit' ? fitScale() : z === 'width' ? widthScale() : parseFloat(z);
     paintScale();
+    if (z === 'width') {
+      pv.scrollLeft = frame[0] * PV.scale;
+      if (!PV.st) pv.scrollTop = frame[1] * PV.scale;
+    }
   };
   // Scale about the point under the cursor.
   const zoomAt = (scale, cx, cy) => {
@@ -1115,7 +951,7 @@ function wirePage(n, pid, geo) {
   };
 
   if (PV.zoom === 'custom') paintScale(); else setZoom(PV.zoom);
-  pv.scrollLeft = PV.sl; pv.scrollTop = PV.st;
+  if (PV.sl || PV.st) { pv.scrollLeft = PV.sl; pv.scrollTop = PV.st; }
   pv.onscroll = () => { PV.sl = pv.scrollLeft; PV.st = pv.scrollTop; };
   $('#zoom').querySelectorAll('button').forEach(b => b.onclick = () => setZoom(b.dataset.z));
 
@@ -1142,8 +978,15 @@ function wirePage(n, pid, geo) {
   if (clear) clear.onclick = () => save(n.id, { crop: null, crop_status: 'unreviewed' });
   const rm = $('#crop-remove');
   if (rm) rm.onclick = () => save(n.id, { crop: null, crop_status: 'rejected' });
-  const re = $('#crop-restore');
-  if (re) re.onclick = () => save(n.id, { crop: null, crop_status: 'unreviewed' });
+  // Confirming is a judgement about a specific rectangle: pin it.
+  const ok = $('#crop-ok');
+  if (ok) ok.onclick = () => save(n.id, { crop: effCrop(n), crop_status: 'accepted' });
+  const opts = drawingOptions(n);
+  $('#pane-page').querySelectorAll('[data-opt]').forEach(b => b.onclick = () => {
+    const o = opts[+b.dataset.opt];
+    PV.pid = o.pid === pid ? PV.pid : null;
+    save(n.id, { crop: { page: o.pid, box: o.box }, crop_status: 'accepted' });
+  });
 
   // Clicking one of the detector's other boxes adopts it for this notice.
   stage.querySelectorAll('.bx[data-box]').forEach(b => b.onclick = e => {
@@ -1152,8 +995,7 @@ function wirePage(n, pid, geo) {
                  crop_status: 'accepted' });
   });
 
-  // ---- pan / move / resize / draw, all decided at mousedown. Reading mode
-  // only ever pans: nothing a reader does to the page can stage a correction.
+  // ---- pan / move / resize / draw, all decided at mousedown.
   const ebox = $('#ebox');
   const toPage = e => {
     const r = stage.getBoundingClientRect();
@@ -1274,7 +1116,6 @@ function makeSplit(handle, target, key, min, max) {
     addEventListener('mousemove', mv); addEventListener('mouseup', up);
   });
 }
-makeSplit($('#split-main'), $('#list'), 'pane.list', 280, 1100);
 makeSplit($('#split-detail'), $('#pane-text'), 'pane.text', 260, 1000);
 
 // ---------------------------------------------------------------- save
@@ -1435,24 +1276,24 @@ function describe(n, p) {
         : '<i>nothing was extracted</i>'}</div>
       <div class="cf-now">${esc(v.slice(0, 240))}${v.length > 240 ? '…' : ''}</div></div>`);
   }
-  if (p.crop) rows.push(`<div class="cf-row"><b>Facsimile box</b>
-    <div class="cf-now">${p.crop.box[2] - p.crop.box[0]}&times;${p.crop.box[3] - p.crop.box[1]} px
-      on ${esc(p.crop.page)}</div></div>`);
-  if (p.crop_status) rows.push(`<div class="cf-row"><b>Facsimile box marked</b>
-    <div class="cf-now">${esc(p.crop_status)}</div></div>`);
+  if (p.crop && n.page_geometry[p.crop.page]) rows.push(`<div class="cf-row"><b>Drawing</b>
+    <div class="cf-crop" style="--ar:${ratioOf(p.crop).toFixed(3)}">${optionThumb(n, { pid: p.crop.page, box: p.crop.box })}</div></div>`);
+  else if (p.crop_status) rows.push(`<div class="cf-row"><b>Drawing</b>
+    <div class="cf-now">${esc({ rejected: 'none of the drawings belongs to this notice', accepted: 'confirmed',
+      unreviewed: 'left open' }[p.crop_status] || p.crop_status)}</div></div>`);
   if (p.review_status) rows.push(`<div class="cf-row"><b>Notice marked</b>
     <div class="cf-now">${esc({ reviewed: 'checked against the printed page', needs_attention: 'flagged for review',
       unreviewed: 'not checked' }[p.review_status] || p.review_status)}</div></div>`);
   return rows.join('') || '<div class="cf-row"><i>nothing to send</i></div>';
 }
 
-function propose(id, { title = 'Review correction', onCancel = null } = {}) {
+function propose(id, { title = 'Review correction', onCancel = null, onSend = null } = {}) {
   const n = BYID.get(id), p = PENDING[id];
   if (!n || !p) return;
   $('#cf-title').textContent = title;
   $('#cf-what').innerHTML = describe(n, p);
   $('#confirm').hidden = false;
-  $('#cf-go').onclick = () => { $('#confirm').hidden = true; sendToGitHub(id); };
+  $('#cf-go').onclick = () => { $('#confirm').hidden = true; if (onSend) onSend(); sendToGitHub(id); };
   CF_CANCEL = () => { $('#confirm').hidden = true; if (onCancel) onCancel(); };
   $('#cf-cancel').onclick = CF_CANCEL;
 }
@@ -1465,29 +1306,35 @@ let CF_CANCEL = null;
 const canValidate = n => (CFG.propose || CFG.api) && reviewOf(n) !== 'reviewed'
   && !(PENDING[n.id] && PENDING[n.id].review_status === 'reviewed');
 
-async function validate(id) {
+// One judgement, made from the reading view and sent through the same GitHub
+// issue as any correction. Unsent edits to the notice, if any, travel with it.
+async function submit(id, change, title, done) {
   if (CFG.api) {
     const was = EDITING;
     EDITING = true;
-    await save(id, { review_status: 'reviewed' });
+    await save(id, change);
     EDITING = was;
+    if (done) done();
     return select(id);
   }
   const before = PENDING[id] ? JSON.parse(JSON.stringify(PENDING[id])) : null;
   const p = PENDING[id] || (PENDING[id] = { id, fields: {} });
-  p.review_status = 'reviewed';
+  Object.assign(p, change);
   delete p.proposed_at;
   savePending();
   propose(id, {
-    title: 'Validate this notice',
+    title, onSend: done,
     // Cancelling must leave nothing behind, or a reader who changed their mind
-    // would find a "not submitted" validation waiting for them.
+    // would find a "not submitted" change waiting for them.
     onCancel: () => {
       if (before) PENDING[id] = before; else delete PENDING[id];
       savePending(); select(id); render(); renderBanner();
     },
   });
 }
+const validate = id => submit(id, { review_status: 'reviewed' }, 'Validate this notice');
+const chooseDrawing = (id, crop, done) =>
+  submit(id, crop ? { crop, crop_status: 'accepted' } : { crop: null, crop_status: 'rejected' }, 'Propose this drawing', done);
 
 async function sendToGitHub(id) {
   const n = BYID.get(id), p = PENDING[id];
@@ -1530,8 +1377,8 @@ function renderBanner() {
     ${unsent ? `<button class="link" data-goto="pending" title="Saved in this browser only. Press Send to GitHub on each notice."><b>${unsent}</b> not submitted</button>` : ''}
     ${sent ? `<button class="link" data-goto="awaiting"
         title="Submitted as GitHub issues. They appear once published, after review by an editor for contributors outside the team."><b>${sent}</b> awaiting publication</button>` : ''}
-    ${sent ? '<button class="btn" id="pb-check">Refresh</button>' : ''}
-    ${SEL && PENDING[SEL] && PENDING[SEL].proposed_at ? '<button class="btn" id="pb-done">Dismiss</button>' : ''}
+    ${sent ? '<button class="b b-sm" id="pb-check">Refresh</button>' : ''}
+    ${SEL && PENDING[SEL] && PENDING[SEL].proposed_at ? '<button class="b b-sm" id="pb-done">Dismiss</button>' : ''}
     <button class="link end" id="pb-clear">Discard all</button>`;
   bar.querySelectorAll('[data-goto]').forEach(b =>
     b.onclick = () => { setFilter({ flag: b.dataset.goto }); EDITING = true; renderBanner(); });
@@ -1769,21 +1616,16 @@ function renderData(params) {
 function renderSources() {
   const p = PROV || { notices: {}, corrections: {} };
   const repo = CFG.propose ? `https://github.com/${CFG.propose}` : null;
-  $('#srcs').innerHTML = `<table class="tbl">
-    <tr><td>Machine extraction</td><td>
-      ${p.notices.url ? `<a href="${esc(p.notices.url)}">${esc(p.notices.url.replace(/^https?:\/\//, ''))}</a>` : 'local server'}
-      <span class="state">· ${fmtN(NOTICES.length)} notices${p.notices.modified ? ` · published ${esc(new Date(p.notices.modified).toISOString().slice(0, 10))}` : ''}</span>
-      ${repo ? `<br><span class="state">Canonical copy: <a href="${repo}/blob/main/notices.jsonl" target="_blank" rel="noopener">notices.jsonl</a> in the data repository</span>` : ''}</td></tr>
-    <tr><td>Corrections</td><td>
-      ${CFG.live ? `<a href="${esc(CFG.live)}" target="_blank" rel="noopener">corrections.json</a>` : 'local server'}
-      <span class="state">· ${fmtN(Object.keys(CORR).length)} records, read live${CORR_AT ? ' at ' + CORR_AT.toTimeString().slice(0, 5) : ''}</span>
-      ${p.corrections.commit ? `<br><span class="state">Latest commit <a href="${esc(p.corrections.html)}" target="_blank" rel="noopener"><code>${p.corrections.commit.slice(0, 7)}</code></a>
-        (${esc(p.corrections.date.slice(0, 10))}) · <a href="${esc(p.corrections.pinned)}" target="_blank" rel="noopener">pinned copy</a></span>` : ''}
-      ${repo ? `<br><span class="state"><a href="${repo}/commits/main/corrections" target="_blank" rel="noopener">History of corrections</a></span>` : ''}</td></tr>
-    <tr><td>Page scans</td><td><code>${esc(CFG.images || '/page')}/vol&lt;n&gt;/&lt;scan&gt;.jpg</code>
-      <span class="state">· full resolution, linked from each record</span></td></tr>
-  </table>
-`;
+  const ext = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`;
+  $('#srcs').innerHTML = rowsHTML([
+    ['Notices', `${fmtN(NOTICES.length)} records${p.notices.modified ? `, published ${esc(longDate(p.notices.modified))}` : ''}
+      ${repo ? `<br>${ext(`${repo}/blob/main/notices.jsonl`, 'notices.jsonl')} on GitHub` : ''}`],
+    ['Corrections', `${fmtN(Object.keys(CORR).length)} records${CORR_AT && CFG.live ? `, read live at ${CORR_AT.toTimeString().slice(0, 5)}` : ''}
+      ${CFG.live ? `<br>${ext(CFG.live, 'corrections.json')}` : ''}${repo ? `<br>${ext(`${repo}/commits/main/corrections`, 'History')}` : ''}
+      ${p.corrections.commit ? `<br>Latest commit ${ext(p.corrections.html, `<code>${p.corrections.commit.slice(0, 7)}</code>`)}, ${esc(longDate(p.corrections.date))}
+        (${ext(p.corrections.pinned, 'pinned copy')})` : ''}`],
+    ['Page scans', `<code>${esc((CFG.images || '/page').replace(/^https?:\/\//, ''))}/vol&lt;n&gt;/&lt;scan&gt;.jpg</code>`],
+  ]);
 }
 
 // ---------------------------------------------------------------- about
@@ -1849,12 +1691,14 @@ function renderAbout(sec, params = new URLSearchParams()) {
   document.querySelectorAll('#toc a').forEach(a => a.classList.toggle('on', a.dataset.sec === id));
   const el = $('#s-' + id);
   if (el && sec) el.scrollIntoView({ block: 'start' });
-  else $('#v-about').scrollTop = 0;
+  else for (const e of [$('#v-about'), $('#v-about .body')]) e.scrollTop = 0;
 }
 
 // ---------------------------------------------------------------- wiring
 $('#rows').addEventListener('click', e => {
-  const tr = e.target.closest('tr'); if (tr) select(tr.dataset.id);
+  const tr = e.target.closest('tr');
+  if (!tr) return;
+  go(`#/notice/${encodeURIComponent(tr.dataset.id)}${filterQS()}`);   // so that Back returns to the list
 });
 document.querySelectorAll('.rows thead th[data-sort]').forEach(th => {
   th.insertAdjacentHTML('beforeend', '<span class="caret">&#9650;</span>');

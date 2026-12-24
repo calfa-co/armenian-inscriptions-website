@@ -7,9 +7,9 @@
 <meta name="description" content="Inscription notices from the ten volumes of the Corpus of Armenian Inscriptions (Divan Hay Vimagrutʻyan), machine-read and linked to the printed page.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Armenian:wght@400;600&family=Noto+Sans:wght@400;500;600&family=Noto+Serif+Armenian:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Armenian:wght@400;600&family=Noto+Sans:wght@400;500;600&family=Noto+Serif+Armenian:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Math&text=%E2%8E%A1%E2%8E%A4%E2%8E%A3%E2%8E%A6&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5bee6fc269">
+<link rel="stylesheet" href="style.css?v=8edd8a5254">
 
 <header>
   <a class="brand" href="#/" title="Home">
@@ -34,36 +34,31 @@
 <div id="propose-bar" hidden></div>
 
 <main>
+  <!-- Each page has a side (its title and what goes with it) and a body, set
+       face to face. -->
   <!-- ============================================================ home -->
   <section class="view page" id="v-home">
-    <div class="wrap">
-      <div class="hero">
-        <svg class="mark big" viewBox="0 0 32 32" aria-hidden="true"><path class="m-crop" d="M3 9.5V3h6.5M22.5 3H29v6.5M29 22.5V29h-6.5M9.5 29H3v-6.5"/><path class="m-letter" d="M11.5 9.5v8.5a4.5 4.5 0 0 0 9 0V9.5M20.5 18v5.5M9.8 9.5h3.4M18.8 9.5h3.4M19 23.5h3.4"/></svg>
-        <div>
-          <h1 class="h1">Corpus Inscriptionum Armenicarum Electronicum</h1>
-          <div class="h1-sub">Divan Hay Vimagrutʻyan · <span class="arm">Դիվան հայ վիմագրության</span></div>
-        </div>
-      </div>
-      <p class="lead">The online version of the <i>Corpus of Armenian Inscriptions</i>.
-        All the original metadata are displayed in each notice for proofreading.</p>
-      <form class="bigsearch" id="home-search" role="search">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
-        <input id="hq" type="search" placeholder="Search the inscriptions: text, lemma, description, bibliography" aria-label="Search the inscriptions" autocomplete="off">
-        <button class="btn primary" type="submit">Search</button>
-      </form>
-      <p class="small search-hint">Editorial signs are ignored, so <span class="arm">ՍՈՒՐԲ</span> also finds <span class="arm">Ս[ՈՒՐ]Բ</span>.
-        Or <a href="#/browse">browse all notices</a>.</p>
-      <div class="silver"><span>Texts were machine-read from the printed volumes and may contain errors.
-        The page scan is authoritative. <a href="#/about/method">About the data</a></span></div>
-      <p class="loading" id="figures">Loading the corpus…</p>
-
-      <h2 class="h2">Volumes</h2>
-      <table class="tbl" id="vol-table">
-        <thead><tr><th>Vol.</th><th>Title</th><th>Editor(s)</th><th class="r">Year</th><th class="r">Notices</th></tr></thead>
-        <tbody></tbody>
-      </table>
+    <div class="side">
+      <div class="side-x"><div id="home-feature"></div></div>
     </div>
-    <footer class="site"><div class="wrap" id="foot-home"></div></footer>
+    <div class="body">
+      <div class="hero">
+        <h1>Corpus Inscriptionum Armenicarum Electronicum</h1>
+        <p class="lead">The online version of the <i>Divan hay vimagrutʻyan</i>, the Corpus of Armenian Inscriptions.
+          Each notice can be read against the page of the printed volume.</p>
+        <form class="bigsearch" id="home-search" role="search">
+          <input id="hq" type="search" placeholder="Search the inscriptions" aria-label="Search the inscriptions" autocomplete="off">
+          <button class="b b-main" type="submit">Search</button>
+        </form>
+        <p class="hint">Text, lemma, description or bibliography. Editorial signs are ignored:
+          <span class="arm">ՍՈՒՐԲ</span> also finds <span class="arm">Ս[ՈՒՐ]Բ</span>.</p>
+      </div>
+      <p class="loading" id="figures">Loading the corpus…</p>
+      <h2>Volumes</h2>
+      <div class="vols" id="vol-list"></div>
+      <p class="hint" id="home-note"></p>
+      <footer class="site"></footer>
+    </div>
   </section>
 
   <!-- ============================================================ browse -->
@@ -71,21 +66,23 @@
     <div id="browse">
       <section id="list">
         <div class="lbar">
+          <h1>Inscriptions</h1>
+          <span class="count" id="count"></span>
+          <nav id="volnav" aria-label="Volumes"></nav>
           <select id="fvol" aria-label="Volume"><option value="">All volumes</option></select>
           <select id="fstatus" aria-label="Status">
             <option value="">Any status</option>
-            <option value="unreviewed">Not yet checked</option>
-            <option value="reviewed">Checked</option>
-            <option value="edited">Corrected</option>
-            <option value="needs_attention">Flagged</option>
+            <option value="reviewed">Proofread</option>
+            <option value="unreviewed">Not yet proofread</option>
+            <option value="needs_attention">Under review</option>
+            <option value="edited">With corrections</option>
           </select>
           <span id="fchip"></span>
-          <span class="count" id="count"></span>
         </div>
         <div id="scroll">
           <table class="rows">
             <thead><tr>
-              <th data-sort="volume" class="c-ref">Ref.</th>
+              <th data-sort="volume" class="c-ref">Reference</th>
               <th data-sort="monument">Notice</th>
             </tr></thead>
             <tbody id="rows"></tbody>
@@ -94,16 +91,17 @@
         <nav id="pager"></nav>
       </section>
 
-      <div class="split" id="split-main" title="Drag to resize"></div>
-
       <section id="detail">
-        <div class="empty" id="empty"><p>Select a notice.</p></div>
+        <div id="empty"></div>
         <div id="work" hidden>
-          <div class="dtop" id="dtop"></div>
-          <div class="panes">
-            <div class="pane" id="pane-text"></div>
-            <div class="split" id="split-detail" title="Drag to resize"></div>
-            <div class="pane" id="pane-page"></div>
+          <div id="read"></div>
+          <div id="desk" hidden>
+            <div class="dtop" id="dtop"></div>
+            <div class="panes">
+              <div class="pane" id="pane-text"></div>
+              <div class="split" id="split-detail" title="Drag to resize"></div>
+              <div class="pane" id="pane-page"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -112,56 +110,58 @@
 
   <!-- ============================================================ data -->
   <section class="view page" id="v-data" hidden>
-    <div class="wrap">
-      <h1 class="h1">Data</h1>
-
-      <h2 class="h2">Export</h2>
+    <div class="side">
+      <div class="side-t">
+        <h1>Data</h1>
+        <p class="lead">Download the corpus, one volume or your current results.</p>
+      </div>
+      <div class="side-x">
+        <h2>Sources</h2>
+        <div id="srcs"></div>
+        <h2>Licence and citation</h2>
+        <p>The data are released under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>.
+          Corrections arrive continuously: when citing a download, give its date and the latest commit shown above.</p>
+        <p><a href="#/about/cite">How to cite</a></p>
+      </div>
+    </div>
+    <div class="body">
+      <h2>Export</h2>
       <div class="exp" id="exp">
-        <label>Records</label>
+        <h3>Notices</h3>
         <div class="opts" id="exp-scope"></div>
-        <label>Values</label>
+        <h3>Values</h3>
         <div class="opts">
-          <label><input type="radio" name="vals" value="current" checked> Current (corrected where available)</label>
-          <label><input type="radio" name="vals" value="machine"> Machine only</label>
+          <label><input type="radio" name="vals" value="current" checked> As published, with corrections</label>
+          <label><input type="radio" name="vals" value="machine"> Initial automatic reading</label>
           <label><input type="radio" name="vals" value="both"> Both, side by side</label>
         </div>
-        <label>Format</label>
+        <h3>Format</h3>
         <div class="opts">
           <label><input type="radio" name="fmt" value="csv" checked> CSV</label>
           <label><input type="radio" name="fmt" value="json"> JSON</label>
           <label><input type="radio" name="fmt" value="jsonl"> JSON Lines</label>
         </div>
-        <label>Include</label>
+        <h3>Also include</h3>
         <div class="opts">
-          <label><input type="checkbox" id="exp-geo"> Page geometry and detector boxes</label>
+          <label><input type="checkbox" id="exp-geo"> Page geometry and detected drawings</label>
         </div>
       </div>
       <div class="exp-go">
-        <button class="btn primary" id="exp-go" disabled>Download</button>
+        <button class="b b-main" id="exp-go" disabled>Download</button>
         <span class="small" id="exp-sum"></span>
       </div>
 
-      <h2 class="h2">Sources</h2>
-      <div class="srcs" id="srcs"></div>
-
-
-      <h2 class="h2">Fields</h2>
+      <h2>Fields</h2>
       <table class="tbl" id="fields-dict"></table>
-
-      <h2 class="h2">Licence and citation</h2>
-      <div class="prose">
-        <p>The data are released under the <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">Creative Commons Attribution-ShareAlike 4.0</a> licence.
-          Corrections arrive continuously: when citing a download, give the date and the correction commit shown above.
-          <a href="#/about/cite">How to cite</a></p>
-      </div>
+      <footer class="site"></footer>
     </div>
-    <footer class="site"><div class="wrap" id="foot-data"></div></footer>
   </section>
 
   <!-- ============================================================ about -->
   <section class="view page" id="v-about" hidden>
-    <div class="wrap about">
-      <nav class="toc" id="toc">
+    <div class="side">
+      <div class="side-t"><h1>About</h1></div>
+      <nav class="side-x toc" id="toc">
         <span class="toc-h">The corpus</span>
         <a href="#/about/project" data-sec="project">Project</a>
         <a href="#/about/team" data-sec="team">Team</a>
@@ -177,7 +177,8 @@
         <span class="toc-h">See also</span>
         <a href="#/about/calfa" data-sec="calfa">Other Calfa projects</a>
       </nav>
-      <div>
+    </div>
+    <div class="body about">
         <!-- ===================== the corpus -->
         <div class="part" id="part-corpus">
           <div class="part-h">
@@ -354,33 +355,34 @@
             <ul class="others" id="others"></ul>
           </section>
         </div>
-      </div>
+      <footer class="site"></footer>
     </div>
-    <footer class="site"><div class="wrap" id="foot-about"></div></footer>
   </section>
 
   <!-- ============================================================ contribute -->
   <section class="view page" id="v-proofreading" hidden>
-    <div class="wrap">
-      <h1 class="h1">Proofreading</h1>
-
-      <h2 class="h2">How corrections work</h2>
-      <ol class="steps">
-        <li><b>Edit</b>Open a notice and press Edit. Changes stay in this browser.</li>
-        <li><b>Send</b>Review the change and open it as a GitHub issue. Nothing is sent until you press Create on GitHub.</li>
-        <li><b>Reviewed</b>An automatic check validates the format. Corrections from outside the team are then reviewed by an editor against the scan before they are published under your name. The machine reading is kept.</li>
-      </ol>
-
-      <h2 class="h2">Progress</h2>
-      <div id="dash-progress"></div>
-
-      <h2 class="h2">Work queues</h2>
-      <table class="tbl" id="queues"></table>
-
-      <h2 class="h2">By volume</h2>
-      <table class="tbl" id="dash-vols"></table>
+    <div class="side">
+      <div class="side-t">
+        <h1>Proofreading</h1>
+        <p class="lead">Anyone can correct a notice against the printed page.</p>
+      </div>
+      <div class="side-x">
+        <div id="dash-progress"></div>
+        <h2>How it works</h2>
+        <ol class="steps">
+          <li><b>Correct</b>Open a notice and press Proofread, or choose its drawing under the images. Changes stay in this browser.</li>
+          <li><b>Send</b>Your change opens as a GitHub issue. Nothing is sent until you press Create there.</li>
+          <li><b>Published</b>An editor checks corrections from outside the team against the scan. They are then published under your name, and the initial reading is kept.</li>
+        </ol>
+      </div>
     </div>
-    <footer class="site"><div class="wrap" id="foot-proofreading"></div></footer>
+    <div class="body">
+      <h2>What needs checking</h2>
+      <table class="tbl" id="queues"></table>
+      <h2>By volume</h2>
+      <table class="tbl" id="dash-vols"></table>
+      <footer class="site"></footer>
+    </div>
   </section>
 </main>
 
@@ -391,8 +393,8 @@
     <p class="cf-note">This opens a pre-filled issue on the data repository. Nothing is sent until you press
       Create there; signing in to GitHub credits it to you.</p>
     <div class="cf-act">
-      <button id="cf-cancel" class="btn">Cancel</button>
-      <button id="cf-go" class="btn primary">Open the GitHub issue</button>
+      <button id="cf-cancel" class="b">Cancel</button>
+      <button id="cf-go" class="b b-main">Open the GitHub issue</button>
     </div>
   </div>
 </div>
@@ -411,4 +413,5 @@
 </div>
 
 <script src="config.js?v=e89174972a"></script>
-<script src="app.js?v=7a1f8e7350"></script>
+<script src="notice.js?v=606097068b"></script>
+<script src="app.js?v=6255e60862"></script>
