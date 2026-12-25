@@ -109,7 +109,7 @@ const effCrop = n => {
   const hc = humanCrop(n);
   if (hc) return hc;
   if (cropStatusOf(n) === 'rejected') return null;
-  return n.yolo_box ? { page: n.pages[0], box: n.yolo_box.box } : null;
+  return n.yolo_box ? { page: n.yolo_box.page || n.pages[0], box: n.yolo_box.box } : null;
 };
 const cropState = n => humanCrop(n) || cropStatusOf(n) === 'rejected' ? 'human' : n.yolo_pairing;
 const cropSource = n => humanCrop(n) ? 'editor' : effCrop(n) ? 'detector' : null;
@@ -901,7 +901,15 @@ const cropWin = (g, pid, [x1, y1, x2, y2], src = pageURL(pid), alt = `Facsimile 
 // reference ("Լուսանկ. տախտ. I, 1"). Like a facsimile, a photograph is only
 // coordinates on the plate scan, in `divan_picture`; its `pairing` says how sure the match is.
 const PHOTO_OK = ['auto', 'plate_fixed', 'fuzzy', 'number_only', 'notice_only', 'notice_differs', 'plate', 'content'];
-const photoBoxes = n => ((n.divan_picture || {}).boxes || []).filter(b => PHOTO_OK.includes(b.match));
+// A correction (`photos`) replaces it plate by plate: for each plate it names, the photographs
+// of this notice, or none.
+function photosOf(n) {
+  const d = n.divan_picture || {}, set = (CORR[n.id] || {}).photos || {};
+  const auto = (d.boxes || []).filter(b => PHOTO_OK.includes(b.match) && d.geometry[b.page]);
+  return [...new Set([...auto.map(b => b.page), ...Object.keys(set)])].flatMap(page => set[page]
+    ? set[page].boxes.map(b => ({ ...b, page, match: 'checked', geo: { width: set[page].width, height: set[page].height } }))
+    : auto.filter(b => b.page === page).map(b => ({ ...b, geo: d.geometry[page] })));
+}
 const PHOTO_NOTE = {
   plate_fixed: b => `printed on plate ${b.plate}; the notice cites ${b.cited}`,
   fuzzy: b => `printed number one character from the citation (${b.cited}): to be checked`,
@@ -1433,7 +1441,7 @@ function pubCrop(n) {
   const c = CORR[n.id];
   if (c && c.crop) return { page: c.crop.page, box: c.crop.box, source: 'editor' };
   if (c && c.crop_status === 'rejected') return null;
-  return n.yolo_box ? { page: n.pages[0], box: n.yolo_box.box, source: 'detector' } : null;
+  return n.yolo_box ? { page: n.yolo_box.page || n.pages[0], box: n.yolo_box.box, source: 'detector' } : null;
 }
 
 function record(n, vals, geo = false) {

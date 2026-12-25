@@ -70,13 +70,13 @@ function imagesOf(n) {
     kind: 'drawing', label: 'Drawing', pid: ec.page, src: pageURL(ec.page),
     geo: n.page_geometry[ec.page], box: ec.box, cap: `Facsimile drawing, ${printed}` });
 
-  const photos = photoBoxes(n).filter(b => n.divan_picture.geometry[b.page]);
+  const photos = photosOf(n);
   photos.forEach((b, i) => {
     // vol. 3: 29ա (`bis`); vol. 5: 65բ (`letter`); vol. 7: plates without a number
     const num = b.number == null ? '' : `${b.number}${b.letter || (b.bis ? 'ա' : '')}`;
     const where = [b.plate == null ? '' : `plate ${b.plate}`, num ? `no. ${num}` : ''].filter(Boolean).join(', ');
     out.push({ kind: 'photo', label: photos.length > 1 ? `Photograph ${i + 1}` : 'Photograph',
-      pid: b.page, src: photoURL(b.page), geo: n.divan_picture.geometry[b.page], box: b.box, angle: b.angle,
+      pid: b.page, src: photoURL(b.page), geo: b.geo, box: b.box, angle: b.angle,
       cap: `Photograph${where ? `, ${where}` : ''}`,
       note: PHOTO_NOTE[b.match] ? PHOTO_NOTE[b.match](b) : '' });
   });
