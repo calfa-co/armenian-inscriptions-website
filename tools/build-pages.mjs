@@ -129,7 +129,7 @@ function write(file, { route, view, title, description, image, type = 'website',
       `<meta name="twitter:card" content="summary">`,
       ...(ld ? [jsonLD(ld)] : []),
     ].join('\n'));
-  html = once(html, '\n<header>', `\n<body data-view="${view}"${notice ? ' class="has-notice"' : ''}>\n<header>`, 'header');
+  html = once(html, '\n<body>', `\n<body data-view="${view}"${notice ? ' class="has-notice"' : ''}>`, 'body');
   put(file, html);
   pages.push({ url, date: null });
   return pages[pages.length - 1];
