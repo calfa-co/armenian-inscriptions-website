@@ -170,11 +170,14 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14.5px}
 .chip button{border:0;background:none;padding:0;font-size:17px;line-height:1;color:inherit;cursor:pointer}
 table.rows{width:100%;border-collapse:collapse;table-layout:fixed}
 .rows thead th{position:sticky;top:0;z-index:2;background:#fff;text-align:left;font-weight:400;font-size:13px;color:var(--mut);
-  padding:10px 12px;cursor:pointer;user-select:none;white-space:nowrap}
+  padding:34px 12px 10px;cursor:pointer;user-select:none;white-space:nowrap}
 .rows thead th:hover{color:var(--ink)}
 .rows .caret{opacity:0;margin-left:5px;font-size:9px}
 .rows .sorted .caret{opacity:1}
 th.c-ref{width:124px}
+th.c-place{width:30%}
+.place{font:14px/1.5 var(--arm);color:var(--ink-2)}
+.no-place .c-place{display:none}
 .rows tbody tr{cursor:pointer}
 .rows tbody td{padding:13px 12px;border-top:1px solid var(--rule);vertical-align:top;overflow:hidden}
 .rows tbody tr:hover td{background:var(--tint)}
@@ -212,7 +215,7 @@ th.c-ref{width:124px}
 #fstatus{display:block;width:100%;background-color:#fff}
 #fchip{display:block;margin-top:16px}
 .chip{background:#fff}
-#scroll{padding:24px 44px 0}
+#scroll{padding:0 44px}   /* no padding on top: the rows would show above the sticky header */
 #pager{padding:14px var(--pad)}
 body.has-notice #list,body:not(.has-notice) #detail,#fvol{display:none}
 
@@ -254,6 +257,7 @@ body.has-notice #list,body:not(.has-notice) #detail,#fvol{display:none}
 .signs[open]{flex-basis:100%}
 .signs dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;margin-top:10px}
 .signs dt{font:16px/1.4 var(--arm);color:var(--accent)}
+.revs{margin-top:4px}
 .revs[open] summary{margin-bottom:12px}
 .revs h4{font:500 14px var(--ui);margin:20px 0 4px}
 .revs .arm{line-height:1.8}
@@ -543,6 +547,8 @@ footer.site a:hover{color:var(--accent);text-decoration:underline}
   .chip{background:var(--accent-soft)}
   #pager{padding:10px 20px}
   .rows th:first-child,.rows td:first-child{padding-left:20px}
+  .rows thead th{padding-top:10px}
+  .rows .c-place{display:none}
   th.c-ref{width:100px}
 
   .nt h1{font-size:27px}

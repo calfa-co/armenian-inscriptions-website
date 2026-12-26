@@ -2,7 +2,7 @@
 
 // The reading view of a notice. It shows the published record and nothing
 // about how it was made: editing tools live on the proofreading desk (app.js),
-// and the initial machine reading is kept in "Revision history".
+// and the initial machine reading is kept under "Updates".
 //
 // The images are on the left, the notice on the right. The notice takes the
 // whole width; the list comes back on leaving it.
@@ -385,15 +385,33 @@ const biblioRows = n => {
   ];
 };
 
+// What people corrected or checked in a notice, the latest first. Images are dated apart
+// from the text; those without a date of their own were settled along with it.
+function updatesOf(n) {
+  const c = CORR[n.id];
+  if (!c) return [];
+  const line = (what, by, at, then = '') => ({ at: at || '', html: esc(what
+    + (by && !['local', 'pre-github'].includes(by) ? ` by ${by}` : '') + (at ? `, ${longDate(at)}` : '') + then) });
+  const photos = Object.values(c.photos || {}).reduce((s, p) => s + p.boxes.length, 0);
+  const images = [c.crop ? 'drawing' : '', photos ? `photograph${photos > 1 ? 's' : ''}` : ''].filter(Boolean).join(' and ');
+  const out = [], by = c.images_by || c.updated_by, at = c.images_at || c.updated_at;
+  if (images) out.push(line(`${images[0].toUpperCase()}${images.slice(1)} checked`, by, at));
+  else if (c.crop_status === 'rejected') out.push(line('Drawings checked', by, at, ': none for this notice'));
+  if (Object.keys(c.fields || {}).length) out.push(line('Text corrected', c.updated_by, c.updated_at));
+  else if (c.review_status === 'reviewed') out.push(line('Text proofread', c.updated_by, c.updated_at));
+  return out.sort((a, b) => b.at.localeCompare(a.at)).map(l => l.html);
+}
+
 function recordRows(n) {
-  const st = proofState(n), ed = editedFields(n);
+  const st = proofState(n), ups = updatesOf(n).join('<br>');
   const auto = effCrop(n) && cropSource(n) === 'detector' && cropStatusOf(n) === 'unreviewed';
   return [
     ['Status', `${esc(st.long)}${auto ? ' The drawing was matched to the notice automatically.' : ''}`],
     ['Identifier', esc(n.id)],
     ['Licence', '<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>'],
     CFG.propose ? ['Contact', `<a href="${esc(reportURL(n))}" target="_blank" rel="noopener">Report a problem</a>`] : null,
-    ed.length ? ['Revisions', `<details class="revs"><summary>Show the revision history</summary><div data-revs></div></details>`, 'wide'] : null,
+    ['Updates', ups + (editedFields(n).length
+      ? '<details class="revs"><summary>Show what changed in the text</summary><div data-revs></div></details>' : ''), 'wide'],
   ];
 }
 

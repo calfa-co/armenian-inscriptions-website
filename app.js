@@ -419,14 +419,14 @@ const norm = t => String(t || '').toLowerCase()
   .replace(/(\S)\/(?=\S)/g, '$1')
   .replace(/\//g, ' ')
   .replace(/[։՝՛՜՞:]/g, ' ')
-  .replace(/և/g, 'եւ')
+  .replace(/և|եվ/g, 'եւ')   // ՏԱԹԵՎ finds Տաթև
   .replace(/\s+/g, ' ');
 const HAY = new Map();
 const hay = n => {
   let h = HAY.get(n.id);
   if (h === undefined) {
     h = norm(['monument', 'transcription', 'description', 'reference', 'note']
-      .map(k => pub(n, k)).join(' ')) + ' ' + n.id.toLowerCase();
+      .map(k => pub(n, k)).concat(n.lieu || '').join(' ')) + ' ' + n.id.toLowerCase();
     HAY.set(n.id, h);
   }
   return h;
@@ -471,6 +471,7 @@ function apply(sync = true) {
       const x = ref(a), y = ref(b);
       c = x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
     } else {
+      if (sortKey === 'lieu' && !a.lieu !== !b.lieu) return a.lieu ? -1 : 1;   // without a place: last
       c = String(pub(a, sortKey)).localeCompare(String(pub(b, sortKey)), 'hy');
     }
     if (!c) { const x = ref(a), y = ref(b); c = x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; }
@@ -533,8 +534,10 @@ function render() {
         <span>${roman(n.volume)} · p. ${esc(pub(n, 'page'))}</span></div></td>
       <td>${rowMark(n)}${mon ? `<div class="mon">${esc(mon)}</div>` : ''}
         ${inc ? `<div class="inc">${esc(inc)}</div>` : '<div class="void">No text</div>'}</td>
+      <td class="c-place"><div class="place">${esc(n.lieu || '')}</div></td>
     </tr>`;
   }).join('');
+  $('table.rows').classList.toggle('no-place', !VIEW.some(n => n.lieu));
 
   $('#count').textContent = VIEW.length === NOTICES.length
     ? `${fmtN(NOTICES.length)} notices` : `${fmtN(VIEW.length)} of ${fmtN(NOTICES.length)}`;
