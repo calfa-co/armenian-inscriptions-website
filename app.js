@@ -369,7 +369,7 @@ const FLAGS = {
   crop_ambiguous: ['Drawing to choose', 'the page has drawings, none matched to the notice yet'],
   crop_none: ['No drawing found', 'look for one on the page, or mark the notice as having none'],
   crop_auto: ['Drawing to confirm', 'matched automatically, in reading order'],
-  crop_human: ['Drawing confirmed', 'chosen or adjusted by a specialist'],
+  crop_human: ['Drawing checked', 'chosen or confirmed by a specialist, or marked as having none'],
   edited: ['Corrected', 'at least one field changed by a specialist'],
   pending: ['My corrections, not submitted', 'saved in this browser only: open each and press Send to GitHub'],
   awaiting: ['My corrections, submitted', 'GitHub issue opened, awaiting validation or review by an editor'],
@@ -378,14 +378,19 @@ const FLAGS = {
 function renderDash() {
   const all = stats(NOTICES), pc = x => 100 * x / all.n;
   $('#dash-progress').innerHTML = `
-    <p class="big"><b>${fmtN(all.reviewed)}</b> of ${fmtN(all.n)} notices proofread</p>
+    <p class="big"><b>${fmtN(all.reviewed)}</b> of ${fmtN(all.n)} texts proofread</p>
     <div class="progress"><i class="p-rev" style="width:${pc(all.reviewed)}%"></i><i class="p-att" style="width:${pc(all.attention)}%"></i></div>
     <div class="key">
       <button data-st="reviewed">See them</button>
       ${all.attention ? `<button data-st="needs_attention">${fmtN(all.attention)} under review</button>` : ''}
-    </div>`;
+    </div>
+    <p class="big"><b>${fmtN(all.human)}</b> of ${fmtN(all.n)} drawings checked</p>
+    <div class="progress"><i class="p-rev" style="width:${pc(all.human)}%"></i></div>
+    <div class="key"><button data-fl="crop_human">See them</button></div>`;
   $('#dash-progress').querySelectorAll('[data-st]').forEach(b =>
     b.onclick = () => go(`#/browse?status=${b.dataset.st}`));
+  $('#dash-progress').querySelectorAll('[data-fl]').forEach(b =>
+    b.onclick = () => go(`#/browse?flag=${b.dataset.fl}`));
   const unsent = Object.values(PENDING).filter(p => !p.proposed_at).length;
   const sent = Object.values(PENDING).filter(p => p.proposed_at).length;
   const q = [
@@ -398,13 +403,12 @@ function renderDash() {
       <td class="small">${esc(FLAGS[k][1])}</td><td class="r">${fmtN(c)}</td></tr>`).join('') + '</tbody>';
   $('#queues').querySelectorAll('[data-flag]').forEach(tr =>
     tr.onclick = e => { if (e.target.tagName !== 'A') go(`#/browse?flag=${tr.dataset.flag}`); });
-  $('#dash-vols').innerHTML = `<thead><tr><th>Vol.</th><th class="r">Notices</th><th class="r">Proofread</th>
-    <th class="r">Drawings to choose</th><th class="r">Drawings to confirm</th></tr></thead><tbody>` +
+  $('#dash-vols').innerHTML = `<thead><tr><th>Vol.</th><th class="r">Notices</th><th class="r">Texts proofread</th>
+    <th class="r">Drawings checked</th></tr></thead><tbody>` +
     VOLS().map(v => {
       const s = stats(NOTICES.filter(n => n.volume === v));
       return `<tr class="go" data-vol="${esc(v)}"><td><b>${roman(v)}</b> <span class="small">${esc((VOL_EN[v] || [''])[0])}</span></td>
-        <td class="r">${fmtN(s.n)}</td><td class="r">${fmtN(s.reviewed)}</td><td class="r">${fmtN(s.ambiguous)}</td>
-        <td class="r">${fmtN(s.auto)}</td></tr>`;
+        <td class="r">${fmtN(s.n)}</td><td class="r">${fmtN(s.reviewed)}</td><td class="r">${fmtN(s.human)}</td></tr>`;
     }).join('') + '</tbody>';
   $('#dash-vols').querySelectorAll('[data-vol]').forEach(tr =>
     tr.onclick = () => go(`#/browse?vol=${tr.dataset.vol}`));

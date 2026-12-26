@@ -439,6 +439,7 @@ kbd{font:12px var(--ui);background:var(--tint);border-radius:3px;padding:2px 6px
 .progress{height:6px;background:var(--tint-2);display:flex;margin:18px 0 10px}
 .p-rev{background:var(--ok)} .p-att{background:var(--rubric)}
 .key{display:flex;gap:20px;font-size:14px}
+.key + .big{margin-top:36px}
 .key button{border:0;background:none;padding:0;color:var(--accent);cursor:pointer}
 .key button:hover{text-decoration:underline}
 .steps{list-style:none;margin:0;padding:0;display:grid;gap:18px}
