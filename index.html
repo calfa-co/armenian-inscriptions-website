@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Armenian:wght@400;600&family=Noto+Sans:wght@400;500;600&family=Noto+Serif+Armenian:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Math&text=%E2%8E%A1%E2%8E%A4%E2%8E%A3%E2%8E%A6&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=45ab004338">
+<link rel="stylesheet" href="style.css?v=c608e49fd4">
 
 <header>
   <a class="brand" href="#/" title="Home">
@@ -87,6 +87,7 @@
             </tr></thead>
             <tbody id="rows"></tbody>
           </table>
+          <p class="loading">Loading the corpus…</p>
         </div>
         <nav id="pager"></nav>
       </section>
@@ -128,7 +129,7 @@
       <h2>Export</h2>
       <div class="exp" id="exp">
         <h3>Notices</h3>
-        <div class="opts" id="exp-scope"></div>
+        <div class="opts" id="exp-scope"><p class="loading">Loading the corpus…</p></div>
         <h3>Values</h3>
         <div class="opts">
           <label><input type="radio" name="vals" value="current" checked> As published, with corrections</label>
@@ -378,6 +379,7 @@
     </div>
     <div class="body">
       <h2>What needs checking</h2>
+      <p class="loading">Loading the corpus…</p>
       <table class="tbl" id="queues"></table>
       <h2>By volume</h2>
       <table class="tbl" id="dash-vols"></table>
@@ -414,4 +416,4 @@
 
 <script src="config.js?v=e89174972a"></script>
 <script src="notice.js?v=cc1c8a325b"></script>
-<script src="app.js?v=a8a0214b00"></script>
+<script src="app.js?v=15404a90b3"></script>

@@ -191,6 +191,7 @@ async function load() {
   $('#fvol').innerHTML = '<option value="">All volumes</option>' + vols.map(v =>
     `<option value="${esc(v)}">${volShort(v)}${VOL_EN[v] ? ' — ' + esc(VOL_EN[v][0]) : ''}</option>`).join('');
   LOADED = true;
+  document.querySelectorAll('.loading').forEach(p => { p.hidden = true; });
   lastRouted = null;
   route();
   renderBanner();
@@ -1732,6 +1733,8 @@ $('#home-search').onsubmit = e => {
 
 route();
 load().catch(err => {
-  $('#figures').textContent = `The corpus could not be loaded (${err.message}).`;
-  $('#figures').hidden = false;
+  document.querySelectorAll('.loading').forEach(p => {
+    p.textContent = `The corpus could not be loaded (${err.message}).`;
+    p.hidden = false;
+  });
 });

@@ -216,6 +216,7 @@ th.c-place{width:30%}
 #fchip{display:block;margin-top:16px}
 .chip{background:#fff}
 #scroll{padding:0 44px}   /* no padding on top: the rows would show above the sticky header */
+#scroll .loading{padding:14px 12px}
 #pager{padding:14px var(--pad)}
 body.has-notice #list,body:not(.has-notice) #detail,#fvol{display:none}
 
@@ -550,6 +551,7 @@ footer.site a:hover{color:var(--accent);text-decoration:underline}
   .rows th:first-child,.rows td:first-child{padding-left:20px}
   .rows thead th{padding-top:10px}
   .rows .c-place{display:none}
+  #scroll .loading{padding:14px 20px}
   th.c-ref{width:100px}
 
   .nt h1{font-size:27px}
