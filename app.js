@@ -11,6 +11,7 @@ const CFG = Object.assign({
   propose: null,      // "owner/repo": edits become a prefilled GitHub issue
   live: null,         // raw URL of the data repo's corrections.json
   site: null,         // canonical address used in permalinks and citations
+  paths: false,       // true where every notice has a page of its own (tools/build-pages.mjs)
   readOnly: false,
 }, window.RVW || {});
 const SITE = CFG.site || (location.origin + location.pathname);
@@ -64,6 +65,8 @@ const LABEL = {
 };
 
 const $ = s => document.querySelector(s);
+// A built page shows one view and keeps the others aside, unread by search engines.
+document.querySelectorAll('template[data-view]').forEach(t => t.replaceWith(t.content));
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -151,7 +154,7 @@ const VOL_EN = {
 const surname = v => ((VOL_EN[v] || [, ''])[1].split(',')[0].split(' ').pop()) || '';
 const volShort = v => `Divan ${roman(v)}`;
 const volLine = v => VOLUMES[v]
-  ? `${volShort(v)} · <span class="arm">${esc(VOLUMES[v][0])}</span> · ${esc(surname(v))} ${VOLUMES[v][2]}`
+  ? `${volShort(v)} · ${arm(VOLUMES[v][0])} · ${esc(surname(v))} ${VOLUMES[v][2]}`
   : volShort(v);
 
 // The signs, described so the wording holds for every volume. Each volume's
@@ -199,21 +202,97 @@ async function load() {
 }
 let CORR_AT = null;
 
-// ---------------------------------------------------------------- router
-// Hash routes, so every notice and every result set has an address that can be
-// cited or shared, and GitHub Pages needs no server-side rewriting.
+// ---------------------------------------------------------------- addresses
+// In the code an address is always written '#/…':
 //   #/  #/browse?vol=5&q=…  #/notice/<id>?…  #/data  #/about/<section>  #/proofreading
+// That is also what the address bar shows when index.html is served as it is.
+// Search engines ignore whatever follows a '#', so the published site has a real
+// page for each instead, and href() gives its address:
+//   #/notice/v5-n27  →  /notice/v5-n27      #/browse?vol=5  →  /volume/5
+//   #/about/cite     →  /about#cite
 let VIEWNAME = 'home', lastRouted = null;
+const VIEWS = ['home', 'browse', 'data', 'about', 'proofreading'];
 
-function parseHash() {
-  const h = location.hash.replace(/^#\/?/, '');
+function parseRoute(r = here()) {
+  const h = r.replace(/^#\/?/, '');
   const i = h.indexOf('?');
   const path = i < 0 ? h : h.slice(0, i), qs = i < 0 ? '' : h.slice(i + 1);
-  const [view, ...rest] = path.split('/');
-  return { view: view || 'home', arg: decodeURIComponent(rest.join('/')),
-           params: new URLSearchParams(qs) };
+  const [name, ...rest] = path.split('/');
+  return { name, view: { '': 'home', notice: 'browse', contribute: 'proofreading' }[name] || name,
+           arg: decodeURIComponent(rest.join('/')), path, qs, params: new URLSearchParams(qs) };
 }
 
+function href(r) {
+  if (!CFG.paths) return r;
+  const { name, view, arg, path, qs } = parseRoute(r), q = qs ? '?' + qs : '';
+  if (!VIEWS.includes(view) || view === 'home') return '/';
+  if (view === 'about') return `/about${q}${arg ? '#' + arg : ''}`;
+  if (name === 'browse' && /^vol=\d+$/.test(qs)) return `/volume/${qs.slice(4)}`;
+  return `/${name === 'notice' ? path : view}${q}`;
+}
+
+// The other way round: the '#/…' form of the current address, or of a link's.
+function here(at = location) {
+  if (!CFG.paths) return at.hash;
+  const [name, ...rest] = at.pathname.replace(/^\/|\/$/g, '').replace(/\.html$/, '').split('/');
+  if (name === 'about') return `#/about${at.hash ? '/' + at.hash.slice(1) : ''}${at.search}`;
+  if (name === 'volume') return `#/browse?vol=${rest[0]}${at.search.replace('?', '&')}`;
+  return `#/${[name === 'index' ? '' : name, ...rest].join('/')}${at.search}`;
+}
+
+const permalink = n => address(`#/notice/${encodeURIComponent(n.id)}`);
+const address = r => CFG.paths ? new URL(href(r), SITE).href : SITE + r;
+
+// Addresses cited before the notices had pages of their own go on working.
+const moved = () => {
+  if (!CFG.paths || !location.hash.startsWith('#/')) return false;
+  const to = new URL(href(location.hash), location.href);
+  if (to.pathname + to.search === location.pathname + location.search) {
+    history.replaceState(null, '', to);
+    return false;
+  }
+  location.replace(to);
+  return true;
+};
+
+// ---------------------------------------------------------------- titles
+const SITE_NAME = 'Corpus Inscriptionum Armenicarum Electronicum';
+const region = v => ((VOL_EN[v] || [''])[0]).split(':')[0].replace(/^The city of /, '');
+const shorten = (t, max) => {
+  t = t.replace(/\s+/g, ' ').trim();
+  return t.length <= max ? t : t.slice(0, max).replace(/\s+\S*$/, '').replace(/[\s,.;:։՝]+$/, '') + '…';
+};
+const noticeTitle = n => {
+  const twin = /--(\d+)$/.exec(n.id);     // two notices printed under the same number
+  return [[shorten(pub(n, 'monument'), 60), n.lieu].filter(Boolean).join(', '),
+    `Armenian inscription, ${region(n.volume)}`,
+    `${volShort(n.volume)}, no. ${pub(n, 'numero')}${twin ? ` (${twin[1]})` : ''}, p. ${pub(n, 'page')}`,
+  ].filter(Boolean).join(' | ');
+};
+const volumeTitle = v => `${VOL_EN[v][0]} | Armenian inscriptions, ${volShort(v)}`;
+function retitle() {
+  const n = VIEWNAME === 'browse' && SEL ? BYID.get(SEL) : null;
+  const volume = VIEWNAME === 'browse' && VOL_EN[F.vol] && !F.status && !F.flag && !F.q;
+  const name = { browse: 'Inscriptions', data: 'Data', about: 'About', proofreading: 'Proofreading' }[VIEWNAME];
+  document.title = n ? noticeTitle(n) : volume ? volumeTitle(F.vol)
+    : name ? `${name} | ${SITE_NAME}` : `${SITE_NAME} | Armenian inscriptions`;
+  if (CFG.paths) redescribe(n ? permalink(n) : address(volume ? `#/browse?vol=${F.vol}` : name ? `#/${VIEWNAME}` : '#/'));
+}
+
+// Browsers share the canonical address and reference managers read the tags, so
+// neither may go on describing the page the reader came in by. What only a built
+// page can say is dropped rather than left wrong.
+function redescribe(url) {
+  const canonical = $('link[rel=canonical]');
+  if (!canonical || canonical.href === url) return;
+  canonical.href = url;
+  $('meta[property="og:url"]').content = url;
+  $('meta[property="og:title"]').content = document.title;
+  document.querySelectorAll('meta[name=description],meta[property="og:description"],meta[property="og:image"],script[type="application/ld+json"]')
+    .forEach(e => e.remove());
+}
+
+// ---------------------------------------------------------------- router
 function showView(name) {
   if (VIEWNAME === 'browse' && name !== 'browse') endEdit(false);
   VIEWNAME = name;
@@ -223,22 +302,23 @@ function showView(name) {
 }
 
 function route() {
-  if (location.hash === lastRouted) return;
-  lastRouted = location.hash;
-  const r = parseHash();
-  const view = { notice: 'browse', contribute: 'proofreading' }[r.view] || r.view;
-  if (!['home', 'browse', 'data', 'about', 'proofreading'].includes(view)) { go('#/'); return; }
+  if (moved() || here() === lastRouted) return;
+  lastRouted = here();
+  const r = parseRoute(), view = r.view;
+  if (!VIEWS.includes(view)) { go('#/'); return; }
+  if (!$('#v-' + view)) { location.reload(); return; }   // Back to About, which only its own page holds
   showView(view);
   renderFooters();
-  if (view === 'about') return renderAbout(r.arg, r.params);
+  if (view === 'about') { retitle(); return renderAbout(r.arg, r.params); }
   if (!LOADED) return;
+  if (view !== 'browse') retitle();
   if (view === 'home') return renderHome();
   if (view === 'proofreading') return renderDash();
   if (view === 'data') { readFilters(r.params, true); apply(false); return renderData(r.params); }
   // browse
   readFilters(r.params);
   apply(false);
-  if (r.view === 'notice' && r.arg) {
+  if (r.name === 'notice' && r.arg) {
     const idx = VIEW.findIndex(n => n.id === r.arg);
     if (idx >= 0) page = Math.floor(idx / PAGE_SIZE);
     select(r.arg, { keepEdit: r.arg === SEL });
@@ -258,27 +338,47 @@ function readFilters(p, keep = false) {
   if (document.activeElement !== $('#q')) $('#q').value = F.q;
 }
 
-function filterQS() {
+function filterQS(f = F, at = page) {
   const p = new URLSearchParams();
-  for (const k of ['vol', 'status', 'flag', 'q']) if (F[k]) p.set(k, F[k]);
-  if (page) p.set('p', page + 1);
+  for (const k of ['vol', 'status', 'flag', 'q']) if (f[k]) p.set(k, f[k]);
+  if (at) p.set('p', at + 1);
   const s = p.toString();
   return s ? '?' + s : '';
 }
 
 function syncHash() {
   if (VIEWNAME !== 'browse') return;
-  const h = (SEL ? `#/notice/${encodeURIComponent(SEL)}` : '#/browse') + filterQS();
-  if (location.hash !== h) history.replaceState(null, '', h);
-  lastRouted = location.hash;
-  $('nav.top a[data-nav=browse]').href = h;
+  // The page of the list is left out of a notice's address: it follows from the notice.
+  const r = SEL ? `#/notice/${encodeURIComponent(SEL)}${filterQS(F, 0)}` : '#/browse' + filterQS();
+  if (here() !== r) history.replaceState(null, '', href(r));
+  lastRouted = here();
+  $('nav.top a[data-nav=browse]').href = href(r);
+  retitle();
 }
 
-const go = h => { if (location.hash === h) { lastRouted = null; route(); } else location.hash = h; };
+function go(r) {
+  if (!CFG.paths && location.hash !== r) { location.hash = r; return; }
+  if (CFG.paths) {
+    if (!$('#v-' + parseRoute(r).view)) { location.href = href(r); return; }
+    if (here() !== r) history.pushState(null, '', href(r));
+  }
+  lastRouted = null;
+  route();
+}
 addEventListener('hashchange', route);
 addEventListener('popstate', route);
 
-const permalink = n => `${SITE}#/notice/${encodeURIComponent(n.id)}`;
+// The site's own links change the view without loading the corpus again. A click
+// meant for a new tab or window is left to the browser.
+const elsewhere = e => e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
+if (CFG.paths) document.addEventListener('click', e => {
+  const a = e.target.closest('a[href]');
+  if (!a || e.defaultPrevented || elsewhere(e) || a.target || a.origin !== location.origin) return;
+  const r = here(a), { view } = parseRoute(r);
+  if (!VIEWS.includes(view) || !$('#v-' + view) || /\.\w+$/.test(a.pathname)) return;
+  e.preventDefault();
+  go(r);
+});
 
 // ---------------------------------------------------------------- home
 const stats = rows => {
@@ -311,18 +411,18 @@ function renderHome() {
   const all = stats(NOTICES), vols = VOLS();
   $('#figures').hidden = true;
   $('#home-note').innerHTML = `${fmtN(all.reviewed)} notices have been proofread so far. The others were read from the scans
-    automatically and may contain errors; the printed page is authoritative. <a href="#/about/method">About the data</a>`;
+    automatically and may contain errors; the printed page is authoritative. <a href="${href('#/about/method')}">About the data</a>`;
   $('#vol-list').innerHTML = vols.map(v => {
     const [title, , year] = VOLUMES[v] || ['', '', ''], [en] = VOL_EN[v] || [''];
-    return `<a class="vol" href="#/browse?vol=${esc(v)}"><b>${roman(v)}</b>
-      <span class="vol-t"><span class="arm">${esc(title)}</span><small>${esc(en)}</small></span>
+    return `<a class="vol" href="${href(`#/browse?vol=${v}`)}"><b>${roman(v)}</b>
+      <span class="vol-t">${arm(title)}<small>${esc(en)}</small></span>
       <span class="vol-n">${fmtN(NOTICES.filter(n => n.volume === v).length)} notices<small>${year}</small></span></a>`;
   }).join('');
   const pool = FEATURED.map(id => BYID.get(id)).filter(Boolean);
   const n = pool[Math.floor(Date.now() / 864e5) % pool.length];
   if (n) {
-    $('#home-feature').innerHTML = `<a href="#/notice/${esc(n.id)}"><img src="assets/featured/${n.id}.png" alt="Facsimile drawing of ${divanRef(n)}"></a>
-      <p><a href="#/notice/${esc(n.id)}">${divanRef(n)}</a><span>${esc((VOL_EN[n.volume] || [''])[0])}</span></p>`;
+    $('#home-feature').innerHTML = `<a href="${href(`#/notice/${n.id}`)}"><img src="assets/featured/${n.id}.png" alt="Facsimile drawing of ${divanRef(n)}"></a>
+      <p><a href="${href(`#/notice/${n.id}`)}">${divanRef(n)}</a><span>${esc((VOL_EN[n.volume] || [''])[0])}</span></p>`;
   }
 }
 
@@ -354,7 +454,7 @@ function renderFooters() {
       <span><i>Corpus Inscriptionum Armenicarum Electronicum</i> · data under
         <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></span>
       <nav>${CFG.propose ? `<a href="https://github.com/${CFG.propose}" target="_blank" rel="noopener">Data repository</a>` : ''}
-        <a href="#/data">Download</a><a href="#/about/cite">How to cite</a><a href="#/about">About</a></nav>
+        <a href="${href('#/data')}">Download</a><a href="${href('#/about/cite')}">How to cite</a><a href="${href('#/about')}">About</a></nav>
     </div>
     <div class="f-also">Also by Calfa: ${OTHER_PROJECTS.map(p =>
       `<a href="${p.url}" target="_blank" rel="noopener" title="${esc(p.name)}">${esc(p.short)}</a>`).join(' · ')}</div>`;
@@ -400,7 +500,7 @@ function renderDash() {
     ...(unsent ? [['pending', unsent]] : []), ...(sent ? [['awaiting', sent]] : []),
   ];
   $('#queues').innerHTML = `<thead><tr><th>To do</th><th class="small"></th><th class="r">Notices</th></tr></thead><tbody>` +
-    q.map(([k, c]) => `<tr class="go" data-flag="${k}"><td><a href="#/browse?flag=${k}">${esc(FLAGS[k][0])}</a></td>
+    q.map(([k, c]) => `<tr class="go" data-flag="${k}"><td><a href="${href(`#/browse?flag=${k}`)}">${esc(FLAGS[k][0])}</a></td>
       <td class="small">${esc(FLAGS[k][1])}</td><td class="r">${fmtN(c)}</td></tr>`).join('') + '</tbody>';
   $('#queues').querySelectorAll('[data-flag]').forEach(tr =>
     tr.onclick = e => { if (e.target.tagName !== 'A') go(`#/browse?flag=${tr.dataset.flag}`); });
@@ -530,18 +630,21 @@ function rowMark(n) {
   return '';
 }
 
+// The link is the notice's own address; an ordinary click also keeps the filters.
+function rowHTML(n) {
+  const mon = pub(n, 'monument'), inc = incipit(n);
+  return `<tr data-id="${esc(n.id)}" class="${n.id === SEL ? 'sel' : ''}">
+      <td><div class="ref"><a href="${href(`#/notice/${encodeURIComponent(n.id)}`)}"><b>No. ${esc(pub(n, 'numero'))}</b></a><br>
+        <span>${roman(n.volume)} · p. ${esc(pub(n, 'page'))}</span></div></td>
+      <td>${rowMark(n)}${mon ? `<div class="mon" lang="hy">${esc(mon)}</div>` : ''}
+        ${inc ? `<div class="inc" lang="hy">${esc(inc)}</div>` : '<div class="void">No text</div>'}</td>
+      <td class="c-place"><div class="place" lang="hy">${esc(n.lieu || '')}</div></td>
+    </tr>`;
+}
+
 function render() {
   const start = page * PAGE_SIZE, slice = VIEW.slice(start, start + PAGE_SIZE);
-  $('#rows').innerHTML = slice.map(n => {
-    const mon = pub(n, 'monument'), inc = incipit(n);
-    return `<tr data-id="${esc(n.id)}" class="${n.id === SEL ? 'sel' : ''}">
-      <td><div class="ref"><b>No. ${esc(pub(n, 'numero'))}</b><br>
-        <span>${roman(n.volume)} · p. ${esc(pub(n, 'page'))}</span></div></td>
-      <td>${rowMark(n)}${mon ? `<div class="mon">${esc(mon)}</div>` : ''}
-        ${inc ? `<div class="inc">${esc(inc)}</div>` : '<div class="void">No text</div>'}</td>
-      <td class="c-place"><div class="place">${esc(n.lieu || '')}</div></td>
-    </tr>`;
-  }).join('');
+  $('#rows').innerHTML = slice.map(rowHTML).join('');
   $('table.rows').classList.toggle('no-place', !VIEW.some(n => n.lieu));
 
   $('#count').textContent = VIEW.length === NOTICES.length
@@ -550,7 +653,7 @@ function render() {
   const pages = Math.max(1, Math.ceil(VIEW.length / PAGE_SIZE));
   $('#pager').innerHTML = `<button class="b b-sm" ${page === 0 ? 'disabled' : ''} id="prev" aria-label="Previous page">${ICON.left}</button>
      <span>${VIEW.length ? start + 1 : 0}&ndash;${Math.min(start + PAGE_SIZE, VIEW.length)} of ${fmtN(VIEW.length)}
-       · <a href="#/data${filterQS() ? filterQS() + '&' : '?'}scope=results">Export</a></span>
+       · <a href="${href(`#/data${filterQS() ? filterQS() + '&' : '?'}scope=results`)}">Export</a></span>
      <button class="b b-sm" ${page >= pages - 1 ? 'disabled' : ''} id="next" aria-label="Next page">${ICON.right}</button>`;
   $('#prev').onclick = () => { page--; render(); syncHash(); $('#scroll').scrollTop = 0; };
   $('#next').onclick = () => { page++; render(); syncHash(); $('#scroll').scrollTop = 0; };
@@ -567,11 +670,16 @@ function render() {
 function renderVolNav() {
   const by = {}, rows = filtered({ ...F, vol: '' });
   for (const n of rows) by[n.volume] = (by[n.volume] || 0) + 1;
-  const item = (v, num, name, c) => `<button data-v="${v}" class="${F.vol === v ? 'on' : ''}" ${c ? '' : 'disabled'}>
-    <b>${num}</b><span>${name}</span><i>${fmtN(c)}</i></button>`;
+  const item = (v, num, name, c) => `<a data-v="${v}" class="${F.vol === v ? 'on' : ''}" ${
+    c ? `href="${esc(href('#/browse' + filterQS({ ...F, vol: v }, 0)))}"` : 'aria-disabled="true"'}>
+    <b>${num}</b><span>${name}</span><i>${fmtN(c)}</i></a>`;
   $('#volnav').innerHTML = item('', '', 'All volumes', rows.length)
     + VOLS().map(v => item(v, roman(v), esc((VOL_EN[v] || [''])[0]), by[v] || 0)).join('');
-  $('#volnav').querySelectorAll('[data-v]').forEach(b => b.onclick = () => setFilter({ vol: b.dataset.v }));
+  $('#volnav').querySelectorAll('[data-v]').forEach(a => a.onclick = e => {
+    if (elsewhere(e) || !a.hasAttribute('href')) return;
+    e.preventDefault();
+    setFilter({ vol: a.dataset.v });
+  });
 }
 
 // ---------------------------------------------------------------- notation
@@ -1502,7 +1610,7 @@ function download(name, text, mime) {
 let PROV = null;
 async function provenance() {
   if (PROV) return PROV;
-  const noticesURL = CFG.data ? new URL(`${CFG.data}/notices.json`, location.href).href : null;
+  const noticesURL = CFG.data ? new URL(`${CFG.data}/notices.json`, document.baseURI).href : null;
   PROV = { notices: { url: noticesURL }, corrections: { url: CFG.live } };
   if (noticesURL) {
     try {
@@ -1665,7 +1773,7 @@ const personLine = ([k]) => `<b>${esc(PEOPLE[k][0])}</b> <span class="small">(${
 function renderPubs(project) {
   const sel = PROJECTS[project] ? project : '';
   $('#pubfilter').innerHTML = [['', 'All'], ...Object.entries(PROJECTS)].map(([k, l]) =>
-    `<a href="#/about/publications${k ? '?project=' + k : ''}" class="${k === sel ? 'on' : ''}">${esc(l)}</a>`).join('');
+    `<a href="${href(`#/about/publications${k ? '?project=' + k : ''}`)}" class="${k === sel ? 'on' : ''}">${esc(l)}</a>`).join('');
   const rows = PUBLICATIONS.filter(p => !sel || p.project === sel).sort((a, b) => b.year - a.year);
   const years = [...new Set(rows.map(p => p.year))];
   $('#pubs').innerHTML = rows.length ? years.map(y => `<h4 class="h4">${y}</h4><ol class="bib">${
@@ -1679,11 +1787,11 @@ function renderAbout(sec, params = new URLSearchParams()) {
       `<tr><td>${esc(g)}</td><td>${esc(d)}</td></tr>`).join('')}</tbody>`;
     $('#bib-divan').innerHTML = Object.keys(VOLUMES).map(v => {
       const [t, , y] = VOLUMES[v], [en, ed] = VOL_EN[v];
-      return `<li>${esc(ed)}. <span class="arm">Դիվան հայ վիմագրության</span>, ${roman(v)}:
-        <span class="arm">${esc(t)}</span> [Corpus of Armenian Inscriptions ${roman(v)}: ${esc(en)}]. Yerevan, ${y}.</li>`;
+      return `<li>${esc(ed)}. ${arm('Դիվան հայ վիմագրության')}, ${roman(v)}:
+        ${arm(t)} [Corpus of Armenian Inscriptions ${roman(v)}: ${esc(en)}]. Yerevan, ${y}.</li>`;
     }).join('');
     $('#cite-example').textContent = 'Divan hay vimagrutʻyan V (Barkhudaryan 1982), p. 20, no. 27. '
-      + `Corpus Inscriptionum Armenicarum Electronicum, Calfa, record v5-n27, ${SITE}#/notice/v5-n27 `
+      + `Corpus Inscriptionum Armenicarum Electronicum, Calfa, record v5-n27, ${address('#/notice/v5-n27')} `
       + '(machine-read, not yet checked; accessed 2026-10-07). CC BY-SA 4.0.';
     $('#team-corpus').innerHTML = TEAM.corpus.map(personCard).join('');
     $('#lead-artsakh').innerHTML = TEAM.artsakh.map(personLine).join(', ');
@@ -1704,7 +1812,8 @@ function renderAbout(sec, params = new URLSearchParams()) {
 // ---------------------------------------------------------------- wiring
 $('#rows').addEventListener('click', e => {
   const tr = e.target.closest('tr');
-  if (!tr) return;
+  if (!tr || (e.target.closest('a') && elsewhere(e))) return;
+  e.preventDefault();
   go(`#/notice/${encodeURIComponent(tr.dataset.id)}${filterQS()}`);   // so that Back returns to the list
 });
 document.querySelectorAll('.rows thead th[data-sort]').forEach(th => {
@@ -1731,10 +1840,12 @@ $('#home-search').onsubmit = e => {
   setFilter({ q });
 };
 
-route();
-load().catch(err => {
-  document.querySelectorAll('.loading').forEach(p => {
-    p.textContent = `The corpus could not be loaded (${err.message}).`;
-    p.hidden = false;
+if (!moved()) {
+  route();
+  load().catch(err => {
+    document.querySelectorAll('.loading').forEach(p => {
+      p.textContent = `The corpus could not be loaded (${err.message}).`;
+      p.hidden = false;
+    });
   });
-});
+}

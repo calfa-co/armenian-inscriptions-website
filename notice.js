@@ -45,7 +45,7 @@ function proofState(n) {
 }
 
 const divanRef = n => `${volShort(n.volume)}, no. ${esc(pub(n, 'numero')) || '—'}`;
-const arm = t => `<span class="arm">${esc(t)}</span>`;
+const arm = t => `<span class="arm" lang="hy">${esc(t)}</span>`;
 
 // Only the signs this text uses.
 const SIGN_TEST = [/[⎡⎤]/, /[⎣⎦]/, /[\[\]]/, /\.{2,}/, /\//, /\([^)]*\)/, /։[Ա-Ֆ]+։/];
@@ -112,23 +112,28 @@ function imageHTML(it) {
 }
 
 // One image at a time: tabs, zoom, pan. `extra` goes between the image and its caption.
-function mountViewer(host, items, first, extra = '') {
-  host.innerHTML = `
+// A built page shows `still`, fitted by the style sheet, until the viewer takes over.
+const capHTML = it => esc(it.cap) + (it.note ? `<span>${esc(it.note)}</span>` : '');
+const viewerHTML = (items, extra = '', still = null) => `
     <div class="vw-bar">
       <div class="vw-tabs" role="tablist">${items.map((it, i) =>
-        `<button role="tab" data-i="${i}">${esc(it.label)}</button>`).join('')}</div>
+        `<button role="tab" data-i="${i}" aria-selected="${it === still}">${esc(it.label)}</button>`).join('')}</div>
     </div>
-    <div class="vw-stage" tabindex="0" aria-label="Image. Drag to move, plus and minus to zoom."><div class="vw-world"></div></div>
+    <div class="vw-stage" tabindex="0" aria-label="Image. Drag to move, plus and minus to zoom.">${still
+      ? `<div class="vw-still" style="--ar:${ratioOf(still).toFixed(3)}">${imageHTML(still)}</div>` : '<div class="vw-world"></div>'}</div>
     ${extra}
     <div class="vw-foot">
-      <p class="vw-cap"></p>
-      <a class="b b-bare" data-scan target="_blank" rel="noopener">Full scan</a>
+      <p class="vw-cap">${still ? capHTML(still) : ''}</p>
+      <a class="b b-bare" data-scan ${still ? `href="${esc(still.src)}"` : ''} target="_blank" rel="noopener">Full scan</a>
       <div class="vw-zoom">
         <button class="b b-icon" data-z="-" aria-label="Zoom out">${ICON.minus}</button>
         <button class="b" data-z="0">Fit</button>
         <button class="b b-icon" data-z="+" aria-label="Zoom in">${ICON.plus}</button>
       </div>
     </div>`;
+
+function mountViewer(host, items, first, extra = '') {
+  host.innerHTML = viewerHTML(items, extra);
   const q = s => host.querySelector(s), stage = q('.vw-stage'), world = q('.vw-world');
   let cur = first, s = 1, x = 0, y = 0, touched = false;
   const PAD = 28;
@@ -161,7 +166,7 @@ function mountViewer(host, items, first, extra = '') {
     const it = items[cur];
     world.innerHTML = imageHTML(it);
     host.querySelectorAll('[role=tab]').forEach((b, j) => b.setAttribute('aria-selected', j === cur));
-    q('.vw-cap').innerHTML = esc(it.cap) + (it.note ? `<span>${esc(it.note)}</span>` : '');
+    q('.vw-cap').innerHTML = capHTML(it);
     q('[data-scan]').href = it.src;
     fit();
   };
@@ -457,10 +462,10 @@ function textBlock(n) {
 
 function navBlock(n, idx) {
   const near = (m, dir) => m
-    ? `<button class="b b-bare" data-step="${dir}" title="${dir < 0 ? 'Previous' : 'Next'} notice">${dir < 0 ? ICON.left : ''}${divanRef(m)}${dir > 0 ? ICON.right : ''}</button>` : '';
+    ? `<a class="b b-bare" href="${href(`#/notice/${encodeURIComponent(m.id)}`)}" data-step="${dir}" title="${dir < 0 ? 'Previous' : 'Next'} notice">${dir < 0 ? ICON.left : ''}${divanRef(m)}${dir > 0 ? ICON.right : ''}</a>` : '';
   const filtered = F.vol || F.status || F.flag || F.q;
   return `<nav class="nt-nav" aria-label="Notices">
-    <a class="b" href="#/browse${filterQS()}">${ICON.left}${filtered ? 'Back to results' : 'All notices'}</a>
+    <a class="b" href="${href(`#/browse${filterQS()}`)}">${ICON.left}${filtered ? 'Back to results' : 'All notices'}</a>
     ${idx >= 0 ? `<div class="nt-steps">${near(VIEW[idx - 1], -1)}<span>${fmtN(idx + 1)} of ${fmtN(VIEW.length)}</span>${near(VIEW[idx + 1], 1)}</div>` : ''}
   </nav>`;
 }
@@ -518,7 +523,7 @@ const noticeHTML = (n, idx) => `<article class="nt">
 
 function renderNotice(n, idx) {
   const el = $('#read'), im = imagesOf(n), col = () => el.querySelector('.nt-col');
-  const top = RD.id === n.id && col() ? col().scrollTop : 0;
+  const top = (RD.id || el.dataset.id) === n.id && col() ? col().scrollTop : 0;
   leaveNotice();
   RD.id = n.id;
   el.innerHTML = noticeHTML(n, idx);
@@ -544,7 +549,11 @@ function renderNotice(n, idx) {
   });
 
   STEP = makeStep(idx);
-  all('[data-step]', b => b.onclick = () => STEP(+b.dataset.step));
+  all('[data-step]', a => a.onclick = e => {
+    if (elsewhere(e)) return;
+    e.preventDefault();
+    STEP(+a.dataset.step);
+  });
 
   all('[data-pop]', b => b.onclick = e => {
     e.stopPropagation();
