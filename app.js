@@ -5,7 +5,7 @@
 // points `data` at committed JSON and `images` at object storage.
 const CFG = Object.assign({
   api: '/api',        // null on the public site: nothing is POSTed anywhere
-  data: null,         // directory of committed notices.json / corrections.json
+  data: null,         // directory of notices.json (written by tools/build-pages.mjs) and corrections.json
   images: null,       // base URL of the page scans; null = this server
   photos: null,       // base URL of the photographic plates; null = same as `images`
   propose: null,      // "owner/repo": edits become a prefilled GitHub issue

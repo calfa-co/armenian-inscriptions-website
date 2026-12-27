@@ -1,7 +1,8 @@
 name: Publish the site
 
 # Settings > Pages > Source must be "GitHub Actions". A push to main publishes;
-# the weekly run brings the corrections made since into the pages themselves.
+# the weekly run brings in the notices and corrections changed since. To publish
+# them at once, use "Run workflow" on this workflow's page under Actions.
 on:
   push:
     branches: [main]
@@ -30,8 +31,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      # The notices and corrections as they are now in the data repository.
+      - uses: actions/checkout@v7
+        with:
+          repository: calfa-co/armenian-inscriptions-data
+          path: _data
       - name: Build one page per notice
-        run: node tools/build-pages.mjs _site
+        run: node tools/build-pages.mjs _site --data _data
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

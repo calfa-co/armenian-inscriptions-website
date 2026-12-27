@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Build the published site: one real page per notice, per volume and per view.
 
-       node tools/build-pages.mjs [OUT] [--corrections FILE]
+       node tools/build-pages.mjs [OUT] [--data DIR] [--corrections FILE]
 
    OUT defaults to _site. Search engines ignore what follows a '#', and not all
    of them run the scripts that load the corpus, so every page is written here
@@ -9,9 +9,9 @@
    the browser as before.
 
    Nothing is rendered twice: the pages come from the site's own notice.js and
-   app.js, run here without a browser. The notices are data/notices.json; the
-   corrections are read from the data repository, as the site itself does,
-   unless a file is given. */
+   app.js, run here without a browser. The notices and the corrections are read
+   from the data repository: from GitHub, or from the checkout named by --data.
+   data/notices.json, which the site loads, is written here from notices.jsonl. */
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -19,8 +19,9 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const args = process.argv.slice(2), at = args.indexOf('--corrections');
-const correctionsFile = at < 0 ? null : args.splice(at, 2)[1];
+const args = process.argv.slice(2);
+const option = name => { const at = args.indexOf(name); return at < 0 ? null : args.splice(at, 2)[1]; };
+const dataDir = option('--data'), correctionsFile = option('--corrections') || (dataDir && join(dataDir, 'corrections.json'));
 const OUT = resolve(args[0] || join(SRC, '_site'));
 const MARK = '.built-by-build-pages';     // only a folder made here is ever emptied
 
@@ -58,12 +59,19 @@ for (const [f, js] of [['config.js', config], ['notice.js', read('notice.js')], 
 const site = code => vm.runInContext(code, page);
 
 // ---------------------------------------------------------------- the corpus
-async function corrections() {
-  if (correctionsFile) return JSON.parse(readFileSync(correctionsFile, 'utf8'));
-  const url = page.RVW.live, r = await fetch(url).catch(e => fail(`${url}: ${e.message}`));
-  return r.ok ? r.json() : fail(`${url} answered ${r.status}`);
+async function dataFile(name, file) {
+  if (file) return readFileSync(file, 'utf8');
+  const url = page.RVW.live.replace(/[^/]+$/, name), r = await fetch(url).catch(e => fail(`${url}: ${e.message}`));
+  return r.ok ? r.text() : fail(`${url} answered ${r.status}`);
 }
-page.corpus = { notices: JSON.parse(read('data/notices.json')), corrections: await corrections() };
+// One notice per line. The raw answer of the model is large, and nothing on the site uses it.
+const parseNotices = text => text.split('\n').flatMap((line, i) => {
+  if (!line.trim()) return [];
+  try { const { raw_text, ...n } = JSON.parse(line); return [n]; }
+  catch (e) { return fail(`notices.jsonl, line ${i + 1}: ${e.message}`); }
+});
+page.corpus = { notices: parseNotices(await dataFile('notices.jsonl', dataDir && join(dataDir, 'notices.jsonl'))),
+                corrections: JSON.parse(await dataFile('corrections.json', correctionsFile)) };
 if (!page.corpus.notices.length || !Object.keys(page.corpus.corrections).length) fail('the corpus is empty');
 site('NOTICES = corpus.notices; CORR = corpus.corrections; NOTICES.forEach(n => BYID.set(n.id, n)); apply(false)');
 const { esc, href, address, region, shorten, noticeTitle, volumeTitle, pub, arm, imagesOf, viewerHTML, drawingAsk,
@@ -145,6 +153,7 @@ if (existsSync(OUT)) {
 mkdirSync(OUT, { recursive: true });
 put(MARK, '');
 for (const f of ['assets', 'data', 'style.css', 'notice.js', 'app.js', 'CNAME']) cpSync(join(SRC, f), join(OUT, f), { recursive: true });
+writeFileSync(join(OUT, 'data/notices.json'), JSON.stringify(page.corpus.notices));
 // The copy the site falls back on when GitHub does not answer: the corrections of today.
 writeFileSync(join(OUT, 'data/corrections.json'), JSON.stringify(page.corpus.corrections));
 put('config.js', config);

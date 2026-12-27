@@ -199,7 +199,15 @@ function mountViewer(host, items, first, extra = '') {
   const ro = new ResizeObserver(() => touched ? paint() : fit());
   ro.observe(stage);
   show(first);
-  return { off: () => ro.disconnect() };
+
+  // Photographs are on plates of their own, slow to arrive: once the image shown is
+  // there, their plates are fetched too, so that their tabs open at once.
+  const plates = new Set(items.filter(it => it.kind === 'photo' && it.src !== items[first].src).map(it => it.src));
+  let ahead = [], left = false;
+  if (plates.size) world.querySelector('img').decode().catch(() => {}).then(() => {
+    if (!left) ahead = [...plates].map(src => Object.assign(new Image(), { src }));
+  });
+  return { off: () => { left = true; ahead = []; ro.disconnect(); } };
 }
 
 // ------------------------------------------------- which drawing is it?
