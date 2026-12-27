@@ -145,6 +145,8 @@ if (existsSync(OUT)) {
 mkdirSync(OUT, { recursive: true });
 put(MARK, '');
 for (const f of ['assets', 'data', 'style.css', 'notice.js', 'app.js', 'CNAME']) cpSync(join(SRC, f), join(OUT, f), { recursive: true });
+// The copy the site falls back on when GitHub does not answer: the corrections of today.
+writeFileSync(join(OUT, 'data/corrections.json'), JSON.stringify(page.corpus.corrections));
 put('config.js', config);
 put('favicon.svg', icon);
 

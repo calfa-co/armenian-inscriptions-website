@@ -106,13 +106,16 @@ const cropStatusOf = n => (P(n.id) && P(n.id).crop_status)
   || (CORR[n.id] && CORR[n.id].crop_status) || 'unreviewed';
 const humanCrop = n => (P(n.id) && P(n.id).crop !== undefined
   ? P(n.id).crop : (CORR[n.id] && CORR[n.id].crop)) || null;
+// The detector's box is on the notice's first page, unless it names another one.
+const detected = n => n.yolo_box
+  ? { page: n.yolo_box.page || n.pages[0], box: n.yolo_box.box } : null;
 // The box actually used: the human's when they adjusted one, else the
 // detector's pair. "Rejected" means no usable box, so fall back to nothing.
 const effCrop = n => {
   const hc = humanCrop(n);
   if (hc) return hc;
   if (cropStatusOf(n) === 'rejected') return null;
-  return n.yolo_box ? { page: n.pages[0], box: n.yolo_box.box } : null;
+  return detected(n);
 };
 const cropState = n => humanCrop(n) || cropStatusOf(n) === 'rejected' ? 'human' : n.yolo_pairing;
 const cropSource = n => humanCrop(n) ? 'editor' : effCrop(n) ? 'detector' : null;
@@ -173,15 +176,15 @@ const SIGNS = [
 async function load() {
   const d = CFG.api
     ? await (await fetch(CFG.api + '/notices')).json()
-    : { notices: await (await fetch(`${CFG.data}/notices.json`)).json(),
-        corrections: await (await fetch(`${CFG.data}/corrections.json`)).json() };
-  NOTICES = d.notices; CORR = d.corrections || {};
+    : { notices: await (await fetch(`${CFG.data}/notices.json`)).json() };
+  NOTICES = d.notices;
   NOTICES.forEach(n => BYID.set(n.id, n));
 
   // Corrections come from the data repository itself, not from the copy that
-  // shipped with this page, so one applied minutes ago is already here.
-  const live = await fetchCorrections({ fresh: Object.keys(PENDING).length > 0 });
-  if (live) CORR = live;
+  // shipped with this page, so one applied minutes ago is already here. That
+  // copy serves when GitHub does not answer.
+  CORR = await fetchCorrections({ fresh: Object.keys(PENDING).length > 0 })
+    || d.corrections || await (await fetch(`${CFG.data}/corrections.json`)).json();
   CORR_AT = new Date();
   HAY.clear();
   reconcilePending();
@@ -1549,7 +1552,7 @@ function pubCrop(n) {
   const c = CORR[n.id];
   if (c && c.crop) return { page: c.crop.page, box: c.crop.box, source: 'editor' };
   if (c && c.crop_status === 'rejected') return null;
-  return n.yolo_box ? { page: n.pages[0], box: n.yolo_box.box, source: 'detector' } : null;
+  return n.yolo_box ? { ...detected(n), source: 'detector' } : null;
 }
 
 function record(n, vals, geo = false) {
