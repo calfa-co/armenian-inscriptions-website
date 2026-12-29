@@ -225,7 +225,8 @@ function noticeLD(n, image) {
     '@context': 'https://schema.org', '@type': 'CreativeWork', '@id': url, url, name: noticeTitle(n), identifier: n.id,
     genre: 'Inscription', inLanguage: 'hy', ...(about ? { about } : {}), ...(desc ? { description: desc } : {}), ...(text ? { text } : {}),
     contentLocation: n.lieu ? { '@type': 'Place', name: oneLine(n.lieu), containedInPlace: place } : place,
-    isPartOf: { '@type': 'Dataset', '@id': `${SITE}#dataset`, name: SITE_NAME, url: SITE },
+    // The site, not the Dataset: Google takes every Dataset it meets for a whole one, and reports what it lacks.
+    isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: SITE },
     isBasedOn: { '@type': 'Book', name: `${CORPUS} ${roman(v)}: ${VOLUMES[v][0]}`, inLanguage: 'hy', datePublished: String(VOLUMES[v][2]),
       author: VOL_EN[v][1].split(', ').map(name => ({ '@type': 'Person', name })) },
     pagination: String(pub(n, 'page')), publisher, license: LICENCE, ...(image ? { image } : {}), ...(date ? { dateModified: date } : {}),
