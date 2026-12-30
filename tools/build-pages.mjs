@@ -76,6 +76,13 @@ const records = async (name, optional) =>
 page.corpus = { notices: (await records('notices.jsonl')).map(({ raw_text, ...n }) => n),
                 corrections: JSON.parse(await dataFile('corrections.json', correctionsFile)),
                 introductions: await records('introductions.jsonl', true) };
+// A volume prints a district over the first of its places only: the introductions name it for
+// each. Shown as in the table of contents: ՔԱՐՀԱՏԻ—ԴԱՇՔՅԱՍԱՆԻ ՇՐՋԱՆ, Քարհատի—Դաշքյասանի շրջան.
+const districts = new Map(page.corpus.introductions.filter(i => i.district).flatMap(i => {
+  const name = i.district.toLowerCase().replace(/(^|—)./g, c => c.toUpperCase());
+  return i.notices.map(id => [id, name]);
+}));
+page.corpus.notices.forEach(n => { if (districts.has(n.id)) n.district = districts.get(n.id); });
 if (!page.corpus.notices.length || !Object.keys(page.corpus.corrections).length) fail('the corpus is empty');
 site('NOTICES = corpus.notices; CORR = corpus.corrections; NOTICES.forEach(n => BYID.set(n.id, n)); addIntroductions(corpus.introductions); apply(false)');
 // They come volume after volume: the site asks only for those there are.
@@ -163,9 +170,9 @@ for (const f of ['assets', 'data', 'style.css', 'notice.js', 'app.js', 'CNAME'])
 writeFileSync(join(OUT, 'data/notices.json'), JSON.stringify(page.corpus.notices));
 // The copy the site falls back on when GitHub does not answer: the corrections of today.
 writeFileSync(join(OUT, 'data/corrections.json'), JSON.stringify(page.corpus.corrections));
-// Without what the site does not show: a place is always named by its notices.
+// Without what the site does not show: a place and its district are named by the notices.
 for (const v of introduced) put(`data/introductions/${v}.json`, JSON.stringify(page.corpus.introductions
-  .filter(i => i.volume === v).map(({ id, volume, numero, title, ...i }) => i)));
+  .filter(i => i.volume === v).map(({ id, volume, numero, title, district, ...i }) => i)));
 put('config.js', config);
 put('favicon.svg', icon);
 

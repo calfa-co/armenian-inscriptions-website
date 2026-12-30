@@ -382,6 +382,7 @@ const monumentRows = n => {
   const v = n.volume, lemma = pub(n, 'monument').trim(), desc = pub(n, 'description').trim();
   return [
     ['Region', VOLUMES[v] ? `${arm(VOLUMES[v][0])}<small>${esc(VOL_EN[v][0])}</small>` : ''],
+    ['District', n.district ? `${arm(n.district)}<small>as in the volume, ${VOLUMES[v][2]}</small>` : ''],
     ['Place', n.lieu ? arm(n.lieu) : ''],
     // The lemma opens the sentence that the description carries on, as in print.
     ['Location and description', lemma || desc ? arm([lemma, desc].filter(Boolean).join(' ')) : '', 'wide'],
@@ -536,7 +537,7 @@ const hasScan = pid => (SCANS = SCANS || new Set(NOTICES.flatMap(n => Object.key
 function placeBlock(n) {
   const { intro, parts } = PLACES.get(n.id) || {}, vol = volShort(n.volume);
   if (!intro) return '';
-  const { text, note, district, page, pages } = intro, nth = i => esc(+page + i || page);
+  const { text, note, page, pages } = intro, nth = i => esc(+page + i || page);
   const after = intro.sections.filter(s => !s.before);      // printed after the last notice
   const scans = pages.map((pid, i) => hasScan(pid)
     ? `<a href="${pageURL(pid)}" target="_blank" rel="noopener">p. ${nth(i)}</a>` : '').filter(Boolean).join(', ');
@@ -544,8 +545,7 @@ function placeBlock(n) {
     `<p class="small">${vol}, p. ${esc(s.page)}</p>${printedText(s)}`)).join('')
     + (text || after.length ? `<section class="nt-sec s-place"><details>
       <summary><h2>Introduction to the place</h2><span class="small">${vol}, ${
-        pages.length > 1 ? `pp. ${nth(0)}–${nth(pages.length - 1)}` : `p. ${nth(0)}`}${
-        district ? `, under the district ${arm(district)}` : ''}</span></summary>
+        pages.length > 1 ? `pp. ${nth(0)}–${nth(pages.length - 1)}` : `p. ${nth(0)}`}</span></summary>
       ${printedText({ text, note })}${after.map(s =>
         `<p class="small">After the last inscription, p. ${esc(s.page)}</p>${printedText(s)}`).join('')}
       ${scans ? `<p class="small">Full scan: ${scans}</p>` : ''}</details></section>` : '');
