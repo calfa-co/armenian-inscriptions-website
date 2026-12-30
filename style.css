@@ -266,6 +266,18 @@ body.has-notice #list,body:not(.has-notice) #detail,#fvol{display:none}
 del{color:var(--mut);text-decoration-color:var(--rubric)}
 ins{color:var(--ok);text-decoration-thickness:2px;text-underline-offset:4px}
 
+/* What the volume prints around the notice: the section it stands in, the introduction to its place. */
+.nt-place h2{margin:0}
+.nt-place .nt-note{margin-top:14px}
+.nt-note p + p{margin-top:12px}
+.nt-foot{margin-top:20px;font:14px/1.7 var(--arm);color:var(--ink-2);max-width:68ch;overflow-wrap:break-word}
+.nt-note ~ .small{margin-top:20px}
+.s-place summary{padding:0}
+.s-place summary .small{display:block}
+.s-place summary::after,.s-place [open] > summary::after{content:none}
+.s-place h2::after{content:" +"}
+.s-place [open] h2::after{content:" −"}
+
 /* Images. */
 .cropwin{position:relative;overflow:hidden;width:100%;background:var(--tint)}   /* tint: until the scan arrives */
 .cropwin img{position:absolute;display:block;max-width:none}

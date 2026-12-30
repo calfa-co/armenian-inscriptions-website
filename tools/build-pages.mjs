@@ -11,7 +11,8 @@
    Nothing is rendered twice: the pages come from the site's own notice.js and
    app.js, run here without a browser. The notices and the corrections are read
    from the data repository: from GitHub, or from the checkout named by --data.
-   data/notices.json, which the site loads, is written here from notices.jsonl. */
+   data/notices.json, which the site loads, is written here from notices.jsonl,
+   and data/introductions/, one file per volume, from introductions.jsonl. */
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -53,27 +54,33 @@ const page = {
 };
 page.window = page;
 vm.createContext(page);
-const config = `${read('config.js').trimEnd()}\nwindow.RVW.paths = true;   // every notice has a page: see tools/build-pages.mjs\n`;
+let config = `${read('config.js').trimEnd()}\nwindow.RVW.paths = true;   // every notice has a page: see tools/build-pages.mjs\n`;
 for (const [f, js] of [['config.js', config], ['notice.js', read('notice.js')], ['app.js', read('app.js')]])
   vm.runInContext(js, page, { filename: f });
 const site = code => vm.runInContext(code, page);
 
 // ---------------------------------------------------------------- the corpus
-async function dataFile(name, file) {
-  if (file) return readFileSync(file, 'utf8');
+async function dataFile(name, file, optional = false) {
+  if (file) return optional && !existsSync(file) ? '' : readFileSync(file, 'utf8');
   const url = page.RVW.live.replace(/[^/]+$/, name), r = await fetch(url).catch(e => fail(`${url}: ${e.message}`));
-  return r.ok ? r.text() : fail(`${url} answered ${r.status}`);
+  return r.ok ? r.text() : optional && r.status === 404 ? '' : fail(`${url} answered ${r.status}`);
 }
-// One notice per line. The raw answer of the model is large, and nothing on the site uses it.
-const parseNotices = text => text.split('\n').flatMap((line, i) => {
-  if (!line.trim()) return [];
-  try { const { raw_text, ...n } = JSON.parse(line); return [n]; }
-  catch (e) { return fail(`notices.jsonl, line ${i + 1}: ${e.message}`); }
-});
-page.corpus = { notices: parseNotices(await dataFile('notices.jsonl', dataDir && join(dataDir, 'notices.jsonl'))),
-                corrections: JSON.parse(await dataFile('corrections.json', correctionsFile)) };
+// One record per line.
+const records = async (name, optional) =>
+  (await dataFile(name, dataDir && join(dataDir, name), optional)).split('\n').flatMap((line, i) => {
+    if (!line.trim()) return [];
+    try { return [JSON.parse(line)]; }
+    catch (e) { return fail(`${name}, line ${i + 1}: ${e.message}`); }
+  });
+// The raw answer of the model is large, and nothing on the site uses it.
+page.corpus = { notices: (await records('notices.jsonl')).map(({ raw_text, ...n }) => n),
+                corrections: JSON.parse(await dataFile('corrections.json', correctionsFile)),
+                introductions: await records('introductions.jsonl', true) };
 if (!page.corpus.notices.length || !Object.keys(page.corpus.corrections).length) fail('the corpus is empty');
-site('NOTICES = corpus.notices; CORR = corpus.corrections; NOTICES.forEach(n => BYID.set(n.id, n)); apply(false)');
+site('NOTICES = corpus.notices; CORR = corpus.corrections; NOTICES.forEach(n => BYID.set(n.id, n)); addIntroductions(corpus.introductions); apply(false)');
+// They come volume after volume: the site asks only for those there are.
+const introduced = [...new Set(page.corpus.introductions.map(i => i.volume))];
+if (introduced.length) config += `window.RVW.introductions = ${JSON.stringify(introduced)};\n`;
 const { esc, href, address, region, shorten, noticeTitle, volumeTitle, pub, arm, imagesOf, viewerHTML, drawingAsk,
         noticeHTML, VOLUMES, VOL_EN, volShort, roman, SITE_NAME, SITE, renderNoticeList } = site(`({
   esc, href, address, region, shorten, noticeTitle, volumeTitle, pub, arm, imagesOf, viewerHTML, drawingAsk,
@@ -156,6 +163,9 @@ for (const f of ['assets', 'data', 'style.css', 'notice.js', 'app.js', 'CNAME'])
 writeFileSync(join(OUT, 'data/notices.json'), JSON.stringify(page.corpus.notices));
 // The copy the site falls back on when GitHub does not answer: the corrections of today.
 writeFileSync(join(OUT, 'data/corrections.json'), JSON.stringify(page.corpus.corrections));
+// Without what the site does not show: a place is always named by its notices.
+for (const v of introduced) put(`data/introductions/${v}.json`, JSON.stringify(page.corpus.introductions
+  .filter(i => i.volume === v).map(({ id, volume, numero, title, ...i }) => i)));
 put('config.js', config);
 put('favicon.svg', icon);
 
@@ -294,4 +304,4 @@ put('404.html', once(template.replace(/<title>[^<]*<\/title>/, `<title>Page not 
 </main>
 `));
 
-console.log(`${OUT}: ${all.length} notices, ${Object.keys(VOLUMES).length} volumes, ${pages.length} addresses in the sitemap`);
+console.log(`${OUT}: ${all.length} notices, ${page.corpus.introductions.length} introductions, ${Object.keys(VOLUMES).length} volumes, ${pages.length} addresses in the sitemap`);

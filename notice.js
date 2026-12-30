@@ -509,6 +509,49 @@ const pendingBlock = n => {
 const section = (cls, title, html) => html ? `<section class="nt-sec ${cls}"><h2>${title}</h2><div class="nt-body">${html}</div></section>` : '';
 const noteBlock = n => pub(n, 'note').trim() ? `<div class="nt-note" lang="hy">${esc(pub(n, 'note').trim())}</div>` : '';
 
+// ---------------------------------------------------------------- the place
+// What the volume prints around the notices of a place: its introduction, and the
+// sub-headings between them. They are tied to a notice by its identifier, never by the
+// name of the place, which two villages can share; the name shown is always `lieu`.
+const PLACES = new Map();     // notice → { intro, parts }
+function addIntroductions(list) {
+  for (const intro of list) {
+    let parts = [];           // a sub-heading holds until the next one, or the end of the place
+    for (const id of intro.notices) {
+      const here = intro.sections.filter(s => s.before === id);
+      if (here.length) parts = here;
+      PLACES.set(id, { intro, parts });
+    }
+  }
+}
+
+// As printed: one paragraph per line, then the footnotes.
+const paras = (cls, t) => t ? `<div class="${cls}" lang="hy">${t.split('\n').map(p => `<p>${esc(p)}</p>`).join('')}</div>` : '';
+const printedText = ({ title, text, note }) => paras('nt-note', [title, text].filter(Boolean).join('\n')) + paras('nt-foot', note);
+
+// Some scans are not on the server; those of the notices are.
+let SCANS = null;
+const hasScan = pid => (SCANS = SCANS || new Set(NOTICES.flatMap(n => Object.keys(n.page_geometry)))).has(pid);
+
+function placeBlock(n) {
+  const { intro, parts } = PLACES.get(n.id) || {}, vol = volShort(n.volume);
+  if (!intro) return '';
+  const { text, note, district, page, pages } = intro, nth = i => esc(+page + i || page);
+  const after = intro.sections.filter(s => !s.before);      // printed after the last notice
+  const scans = pages.map((pid, i) => hasScan(pid)
+    ? `<a href="${pageURL(pid)}" target="_blank" rel="noopener">p. ${nth(i)}</a>` : '').filter(Boolean).join(', ');
+  const html = parts.map(s => section('s-part', 'Section of the volume',
+    `<p class="small">${vol}, p. ${esc(s.page)}</p>${printedText(s)}`)).join('')
+    + (text || after.length ? `<section class="nt-sec s-place"><details>
+      <summary><h2>Introduction to the place</h2><span class="small">${vol}, ${
+        pages.length > 1 ? `pp. ${nth(0)}–${nth(pages.length - 1)}` : `p. ${nth(0)}`}${
+        district ? `, under the district ${arm(district)}` : ''}</span></summary>
+      ${printedText({ text, note })}${after.map(s =>
+        `<p class="small">After the last inscription, p. ${esc(s.page)}</p>${printedText(s)}`).join('')}
+      ${scans ? `<p class="small">Full scan: ${scans}</p>` : ''}</details></section>` : '');
+  return html && `<div class="nt-place">${html}</div>`;
+}
+
 // ---------------------------------------------------------------- render
 let RD = { id: null, kind: null, viewer: null };
 
@@ -523,7 +566,7 @@ const noticeHTML = (n, idx) => `<article class="nt">
     ${navBlock(n, idx)}${pendingBlock(n)}
     ${headBlock(n)}${actionsBlock(n)}
     ${section('s-text', 'Inscription', textBlock(n))}
-    ${section('s-monument', 'Monument', rowsHTML(monumentRows(n)))}
+    ${section('s-monument', 'Monument', rowsHTML(monumentRows(n)))}${placeBlock(n)}
     ${section('s-note', 'Commentary', noteBlock(n))}
     ${section('s-biblio', 'Bibliography', rowsHTML(biblioRows(n)))}
     ${section('s-record', 'About this record', rowsHTML(recordRows(n)))}
@@ -531,10 +574,17 @@ const noticeHTML = (n, idx) => `<article class="nt">
 
 function renderNotice(n, idx) {
   const el = $('#read'), im = imagesOf(n), col = () => el.querySelector('.nt-col');
-  const top = (RD.id || el.dataset.id) === n.id && col() ? col().scrollTop : 0;
+  const same = (RD.id || el.dataset.id) === n.id && !!col(), top = same ? col().scrollTop : 0;
+  const place = () => el.querySelector('.nt-place'), monument = () => el.querySelector('.s-monument'), was = same && place();
   leaveNotice();
   RD.id = n.id;
   el.innerHTML = noticeHTML(n, idx);
+  // On the same notice the introduction stays as it is: the reader may have opened it before
+  // the scripts took over a built page. For another notice it may have to be fetched.
+  if (was) { place()?.remove(); monument().after(was); }
+  else if (!same) loadIntroductions(n.volume).then(() => {
+    if (RD.id === n.id && !place()) monument().insertAdjacentHTML('afterend', placeBlock(n));
+  });
   col().scrollTop = top;
 
   // The kind of image the reader was looking at stays on from notice to notice.

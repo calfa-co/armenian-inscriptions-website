@@ -12,6 +12,7 @@ const CFG = Object.assign({
   live: null,         // raw URL of the data repo's corrections.json
   site: null,         // canonical address used in permalinks and citations
   paths: false,       // true where every notice has a page of its own (tools/build-pages.mjs)
+  introductions: [],  // volumes whose introductions are in `data` (tools/build-pages.mjs)
   readOnly: false,
 }, window.RVW || {});
 const SITE = CFG.site || (location.origin + location.pathname);
@@ -204,6 +205,15 @@ async function load() {
   if (Object.values(PENDING).some(p => p.proposed_at)) startPolling();
 }
 let CORR_AT = null;
+
+// The introductions of a volume are fetched with the first of its notices to be opened,
+// and kept. Without them the notice is shown all the same; the next one asks again.
+const INTROS = {};
+function loadIntroductions(v) {
+  if (!CFG.introductions.includes(v)) return Promise.resolve();
+  return INTROS[v] = INTROS[v] || fetch(`${CFG.data}/introductions/${v}.json`)
+    .then(r => r.json()).then(addIntroductions).catch(() => { INTROS[v] = null; });
+}
 
 // ---------------------------------------------------------------- addresses
 // In the code an address is always written '#/…':
