@@ -12,12 +12,14 @@
    app.js, run here without a browser. The notices and the corrections are read
    from the data repository: from GitHub, or from the checkout named by --data.
    data/notices.json, which the site loads, is written here from notices.jsonl,
-   and data/introductions/, one file per volume, from introductions.jsonl. */
+   data/places.json from places.tsv, and data/introductions/, one file per volume,
+   from introductions.jsonl. */
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { zonesOf } from './zones.mjs';
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -55,7 +57,7 @@ const page = {
 page.window = page;
 vm.createContext(page);
 let config = `${read('config.js').trimEnd()}\nwindow.RVW.paths = true;   // every notice has a page: see tools/build-pages.mjs\n`;
-for (const [f, js] of [['config.js', config], ['notice.js', read('notice.js')], ['app.js', read('app.js')]])
+for (const [f, js] of [['config.js', config], ...['places.js', 'notice.js', 'app.js'].map(f => [f, read(f)])])
   vm.runInContext(js, page, { filename: f });
 const site = code => vm.runInContext(code, page);
 
@@ -76,23 +78,49 @@ const records = async (name, optional) =>
 page.corpus = { notices: (await records('notices.jsonl')).map(({ raw_text, ...n }) => n),
                 corrections: JSON.parse(await dataFile('corrections.json', correctionsFile)),
                 introductions: await records('introductions.jsonl', true) };
-// A volume prints a district over the first of its places only: the introductions name it for
-// each. Shown as in the table of contents: ՔԱՐՀԱՏԻ—ԴԱՇՔՅԱՍԱՆԻ ՇՐՋԱՆ, Քարհատի—Դաշքյասանի շրջան.
-const districts = new Map(page.corpus.introductions.filter(i => i.district).flatMap(i => {
-  const name = i.district.toLowerCase().replace(/(^|—)./g, c => c.toUpperCase());
-  return i.notices.map(id => [id, name]);
-}));
-page.corpus.notices.forEach(n => { if (districts.has(n.id)) n.district = districts.get(n.id); });
+// The table of places: names in both languages, district, position and links.
+const [columns, ...lines] = (await dataFile('places.tsv', dataDir && join(dataDir, 'places.tsv'))).split(/\r?\n/).filter(Boolean).map(l => l.split('\t'));
+const lacking = ['volume', 'lieu', 'en', 'district', 'district_en', 'latitude', 'longitude', 'position', 'wikipedia', 'encyclopedia', 'encyclopedia_url']
+  .filter(c => !columns.includes(c));
+if (lacking.length) fail(`places.tsv has no column ${lacking.join(', ')}`);
+page.corpus.places = lines.map(cells => {
+  const p = Object.fromEntries(columns.map((c, i) => [c, (cells[i] || '').trim()])), at = [p.latitude, p.longitude].map(parseFloat);
+  const urls = p.encyclopedia_url.split(' ').filter(Boolean), refs = p.encyclopedia.split('; ');
+  return { volume: p.volume, lieu: p.lieu, en: p.en || p.lieu, district: p.district, district_en: p.district_en,
+    ...(at.every(Number.isFinite) ? { at, ...(p.position === 'exact' ? {} : { position: p.position || 'approximate' }) } : {}),
+    ...(p.wikipedia ? { wikipedia: p.wikipedia.split(' ') } : {}), ...(urls.length ? { encyclopedia: urls.map((u, i) => [refs[i] || u, u]) } : {}) };
+});
+// A notice has the place of its name in its volume. Two villages of volume V are both called
+// Ղարաբուլաղ: the district printed in the introductions tells which.
+const printed = new Map(page.corpus.introductions.flatMap(i => i.district ? i.notices.map(id => [id, i.district.toLowerCase()]) : []));
+const named = new Map(), unknown = new Set(), key = (volume, lieu) => `${volume}\t${lieu}`;
+page.corpus.places.forEach((p, i) => named.set(key(p.volume, p.lieu), [...named.get(key(p.volume, p.lieu)) || [], i]));
+for (const n of page.corpus.notices) {
+  const found = named.get(key(n.volume, n.lieu)) || [];
+  const at = found.find(i => page.corpus.places[i].district.toLowerCase() === printed.get(n.id)) ?? found[0];
+  if (at !== undefined) n.place = at; else if (n.lieu) unknown.add(`${n.volume} ${n.lieu}`);
+}
+if (unknown.size) console.warn(`build-pages: not in places.tsv: ${[...unknown].join('; ')}`);
+page.corpus.zones = zonesOf(page.corpus.places);
 if (!page.corpus.notices.length || !Object.keys(page.corpus.corrections).length) fail('the corpus is empty');
-site('NOTICES = corpus.notices; CORR = corpus.corrections; NOTICES.forEach(n => BYID.set(n.id, n)); addIntroductions(corpus.introductions); apply(false)');
+site('NOTICES = corpus.notices; CORR = corpus.corrections; GAZ = corpus.places; NOTICES.forEach(n => BYID.set(n.id, n)); addIntroductions(corpus.introductions); apply(false)');
+// The text of an introduction is written in the page of the first notice of the place only.
+// Repeated in all of them it would be most of the page, and search engines leave out pages
+// that look alike. The others say where it is, until the scripts bring it.
+site(`const introWhole = introBody;
+introBody = (intro, n) => {
+  const first = BYID.get(intro.notices[0]);
+  return first === n ? introWhole(intro) : '<p class="small elsewhere">The text is with the first inscription of the place, <a href="'
+    + href('#/notice/' + encodeURIComponent(first.id)) + '">' + volShort(first.volume) + ', no. ' + esc(pub(first, 'numero')) + '</a>.</p>';
+}`);
 // They come volume after volume: the site asks only for those there are.
 const introduced = [...new Set(page.corpus.introductions.map(i => i.volume))];
 if (introduced.length) config += `window.RVW.introductions = ${JSON.stringify(introduced)};\n`;
 const { esc, href, address, region, shorten, noticeTitle, volumeTitle, pub, arm, imagesOf, viewerHTML, drawingAsk,
-        noticeHTML, VOLUMES, VOL_EN, volShort, roman, SITE_NAME, SITE, renderNoticeList } = site(`({
+        noticeHTML, placeOf, hasDistrict, VOLUMES, VOL_EN, volShort, roman, SITE_NAME, SITE, renderNoticeList } = site(`({
   esc, href, address, region, shorten, noticeTitle, volumeTitle, pub, arm, imagesOf, viewerHTML, drawingAsk,
-  noticeHTML, VOLUMES, VOL_EN, volShort, roman, SITE_NAME, SITE,
-  renderNoticeList: vol => { F = { vol, status: '', flag: '', q: '' }; apply(false); return VIEW; } })`);
+  noticeHTML, placeOf, hasDistrict, VOLUMES, VOL_EN, volShort, roman, SITE_NAME, SITE,
+  renderNoticeList: vol => { F = filters(k => k === 'vol' && vol); apply(false); return VIEW; } })`);
 const noticeRoute = n => `#/notice/${encodeURIComponent(n.id)}`, volumeRoute = v => `#/browse?vol=${v}`;
 
 // ---------------------------------------------------------------- the template
@@ -100,14 +128,14 @@ const VIEW_RE = /<section class="view[^"]*" id="v-(\w+)"[^>]*>[\s\S]*?\n  <\/sec
 const hashOf = text => createHash('sha1').update(text).digest('hex').slice(0, 10);
 let template = read('index.html')
   .replace(/href="(#\/[^"]*)"/g, (_, r) => `href="${esc(href(r))}"`)
-  .replace(/(href|src)="(style\.css|config\.js|notice\.js|app\.js)\?v=\w+"/g, (_, a, f) =>
+  .replace(/(href|src)="(style\.css|config\.js|places\.js|notice\.js|app\.js)\?v=\w+"/g, (_, a, f) =>
     `${a}="${f}?v=${hashOf(f === 'config.js' ? config : read(f))}"`);
 // Google shows a site's icon only if it is a file of its own.
 let icon = null;
 template = template.replace(/(<link rel="icon" href=")data:image\/svg\+xml,([^"]*)"/, (_, open, svg) => { icon = decodeURIComponent(svg); return `${open}/favicon.svg"`; });
 if (!icon) fail('index.html changed shape: no icon');
 const VIEWS = [...template.matchAll(VIEW_RE)].map(m => m[1]);
-if (VIEWS.join() !== 'home,browse,data,about,proofreading') fail(`index.html changed shape: views ${VIEWS}`);
+if (VIEWS.join() !== 'home,browse,map,data,about,proofreading') fail(`index.html changed shape: views ${VIEWS}`);
 
 const once = (html, from, to, what) => {
   const parts = html.split(from);
@@ -166,13 +194,14 @@ if (existsSync(OUT)) {
 }
 mkdirSync(OUT, { recursive: true });
 put(MARK, '');
-for (const f of ['assets', 'data', 'style.css', 'notice.js', 'app.js', 'CNAME']) cpSync(join(SRC, f), join(OUT, f), { recursive: true });
+for (const f of ['assets', 'data', 'style.css', 'places.js', 'notice.js', 'app.js', 'CNAME']) cpSync(join(SRC, f), join(OUT, f), { recursive: true });
 writeFileSync(join(OUT, 'data/notices.json'), JSON.stringify(page.corpus.notices));
+writeFileSync(join(OUT, 'data/places.json'), JSON.stringify({ places: page.corpus.places, zones: page.corpus.zones }));
 // The copy the site falls back on when GitHub does not answer: the corrections of today.
 writeFileSync(join(OUT, 'data/corrections.json'), JSON.stringify(page.corpus.corrections));
-// Without what the site does not show: a place and its district are named by the notices.
+// Without what the site does not need: a place and its district are named by the notices.
 for (const v of introduced) put(`data/introductions/${v}.json`, JSON.stringify(page.corpus.introductions
-  .filter(i => i.volume === v).map(({ id, volume, numero, title, district, ...i }) => i)));
+  .filter(i => i.volume === v).map(({ id, volume, numero, district, ...i }) => i)));
 put('config.js', config);
 put('favicon.svg', icon);
 
@@ -226,6 +255,10 @@ renderNoticeList('');
 write('browse.html', { route: '#/browse', view: 'browse', title: `Inscriptions | ${SITE_NAME}`,
   description: `Browse and search ${total.toLocaleString('en')} Armenian inscriptions by volume, place and text.`, fills: listFills($('#rows').innerHTML) });
 
+site('countPlaces()');
+write('map.html', { route: '#/map', view: 'map', title: `Map | ${SITE_NAME}`,
+  description: `Map of the places of the ${total.toLocaleString('en')} Armenian inscriptions of the ${CORPUS}, by volume and district.`, fills: got('mapnav', 'mapcount') });
+
 // ---------------------------------------------------------------- notices and volumes
 const oneLine = t => t.replace(/\s+/g, ' ').trim();
 const dateOf = n => {
@@ -237,11 +270,14 @@ const latest = ns => ns.map(dateOf).filter(Boolean).sort().pop() || null;
 function noticeLD(n, image) {
   const v = n.volume, url = address(noticeRoute(n)), text = pub(n, 'transcription').trim(), desc = oneLine(pub(n, 'description'));
   const about = [pub(n, 'monument'), n.lieu].map(t => oneLine(t || '')).filter(Boolean).join(', ');
-  const date = dateOf(n), place = { '@type': 'Place', name: VOL_EN[v][0] };
+  const date = dateOf(n), volume = { '@type': 'Place', name: VOL_EN[v][0] }, p = placeOf(n);
+  const place = hasDistrict(p) ? { '@type': 'Place', name: p.district_en, alternateName: p.district, containedInPlace: volume } : volume;
+  const here = p && { name: p.en, alternateName: oneLine(n.lieu), ...(p.wikipedia ? { sameAs: p.wikipedia.map(encodeURI) } : {}),
+    ...(p.at && !p.position ? { geo: { '@type': 'GeoCoordinates', latitude: p.at[0], longitude: p.at[1] } } : {}) };
   return [{
     '@context': 'https://schema.org', '@type': 'CreativeWork', '@id': url, url, name: noticeTitle(n), identifier: n.id,
     genre: 'Inscription', inLanguage: 'hy', ...(about ? { about } : {}), ...(desc ? { description: desc } : {}), ...(text ? { text } : {}),
-    contentLocation: n.lieu ? { '@type': 'Place', name: oneLine(n.lieu), containedInPlace: place } : place,
+    contentLocation: n.lieu ? { '@type': 'Place', ...(here || { name: oneLine(n.lieu) }), containedInPlace: place } : place,
     // The site, not the Dataset: Google takes every Dataset it meets for a whole one, and reports what it lacks.
     isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: SITE },
     isBasedOn: { '@type': 'Book', name: `${CORPUS} ${roman(v)}: ${VOLUMES[v][0]}`, inLanguage: 'hy', datePublished: String(VOLUMES[v][2]),
@@ -257,7 +293,7 @@ function noticeLD(n, image) {
 function describe(n) {
   const v = n.volume, text = oneLine(pub(n, 'transcription')), desc = oneLine([pub(n, 'monument'), pub(n, 'description')].join(' '));
   return [`Armenian inscription (${region(v)}), ${CORPUS} ${roman(v)}, no. ${pub(n, 'numero')}, p. ${pub(n, 'page')}.`,
-    n.lieu ? `${oneLine(n.lieu)}.` : '', shorten(desc, 110), shorten(text, 130)].filter(Boolean).join(' ');
+    n.lieu ? `${placeOf(n) ? `${placeOf(n).en}, ` : ''}${oneLine(n.lieu)}.` : '', shorten(desc, 110), shorten(text, 130)].filter(Boolean).join(' ');
 }
 
 const all = renderNoticeList(''), files = new Set();
@@ -280,7 +316,7 @@ all.forEach((n, i) => {
 for (const v of Object.keys(VOLUMES)) {
   const list = renderNoticeList(v), [en, by] = VOL_EN[v];
   if (!list.length) fail(`no notice in volume ${v}`);
-  site('F = { vol: "", status: "", flag: "", q: "" }');
+  site('F = filters(() => "")');
   page.list = list;
   const places = [...new Set(list.map(n => n.lieu).filter(Boolean))];
   const p = write(`volume/${v}.html`, { route: volumeRoute(v), view: 'browse', title: volumeTitle(v),

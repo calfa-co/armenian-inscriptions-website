@@ -26,8 +26,9 @@ const ICON = {
 const longDate = iso => new Date(iso).toLocaleDateString('en-GB',
   { day: 'numeric', month: 'long', year: 'numeric' });
 
-// Once a notice has been proofread, that is all the reader is told. Before, the
-// page says so once, next to the text, and explains it in "About this record".
+// Every notice was checked against the printed volumes; some have also been proofread
+// in full. The page says which next to its number, and in "About this record".
+const CHECKED = { by: 'CVidalG', at: '2026-12-31' };
 function proofState(n) {
   const c = CORR[n.id] || {}, rv = reviewOf(n);
   if (rv === 'reviewed') {
@@ -38,10 +39,8 @@ function proofState(n) {
   }
   if (rv === 'needs_attention') return { k: 'open', short: 'Under review', cite: 'under review',
     long: 'A proofreader has flagged this notice: some readings are still to be settled. The printed page is authoritative.' };
-  if (anyEdit(n)) return { k: 'open', short: 'Not yet proofread', cite: 'partly corrected, not yet proofread',
-    long: 'Some fields have been corrected, but the notice as a whole has not been proofread. The printed page is authoritative.' };
-  return { k: 'open', short: 'Not yet proofread', cite: 'machine-read, not yet proofread',
-    long: 'The text was read from the scan automatically and may contain errors. The printed page is authoritative.' };
+  return { k: 'open', short: `Checked by ${CHECKED.by}`, cite: `checked by ${CHECKED.by}`,
+    long: `Checked against the printed page by ${CHECKED.by}, ${longDate(CHECKED.at)}. The printed page is authoritative.` };
 }
 
 const divanRef = n => `${volShort(n.volume)}, no. ${esc(pub(n, 'numero')) || '—'}`;
@@ -378,12 +377,18 @@ function openPicker(n, first = null) {
 const rowsHTML = rows => `<dl class="rows-dl">${rows.filter(r => r && r[1]).map(([k, v, cls = '']) =>
   `<div class="${cls}"><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 
-const monumentRows = n => {
-  const v = n.volume, lemma = pub(n, 'monument').trim(), desc = pub(n, 'description').trim();
+// Where the inscription is: in both languages, beside a small map.
+const whereRows = n => {
+  const v = n.volume, p = placeOf(n), both = (hy, en) => `${arm(hy)}${en ? `<small>${esc(en)}</small>` : ''}`;
   return [
-    ['Region', VOLUMES[v] ? `${arm(VOLUMES[v][0])}<small>${esc(VOL_EN[v][0])}</small>` : ''],
-    ['District', n.district ? arm(n.district) : ''],
-    ['Place', n.lieu ? arm(n.lieu) : ''],
+    ['Region', VOLUMES[v] ? both(VOLUMES[v][0], VOL_EN[v][0]) : ''],
+    [p && /district$/.test(p.district_en) ? 'District' : 'Area', hasDistrict(p) ? both(p.district, p.district_en) : ''],
+    ['Place', n.lieu ? `${both(n.lieu, p && p.en)}${p ? `<small class="links">${placeLinks(p)}</small>` : ''}` : ''],
+  ];
+};
+const monumentRows = n => {
+  const lemma = pub(n, 'monument').trim(), desc = pub(n, 'description').trim();
+  return [
     // The lemma opens the sentence that the description carries on, as in print.
     ['Location and description', lemma || desc ? arm([lemma, desc].filter(Boolean).join(' ')) : '', 'wide'],
     ['Lines', esc(pub(n, 'nb_lignes').trim())],
@@ -472,7 +477,7 @@ function textBlock(n) {
 function navBlock(n, idx) {
   const near = (m, dir) => m
     ? `<a class="b b-bare" href="${href(`#/notice/${encodeURIComponent(m.id)}`)}" data-step="${dir}" title="${dir < 0 ? 'Previous' : 'Next'} notice">${dir < 0 ? ICON.left : ''}${divanRef(m)}${dir > 0 ? ICON.right : ''}</a>` : '';
-  const filtered = F.vol || F.status || F.flag || F.q;
+  const filtered = FILTERS.some(k => F[k]);
   return `<nav class="nt-nav" aria-label="Notices">
     <a class="b" href="${href(`#/browse${filterQS()}`)}">${ICON.left}${filtered ? 'Back to results' : 'All notices'}</a>
     ${idx >= 0 ? `<div class="nt-steps">${near(VIEW[idx - 1], -1)}<span>${fmtN(idx + 1)} of ${fmtN(VIEW.length)}</span>${near(VIEW[idx + 1], 1)}</div>` : ''}
@@ -514,15 +519,16 @@ const noteBlock = n => pub(n, 'note').trim() ? `<div class="nt-note" lang="hy">$
 // What the volume prints around the notices of a place: its introduction, and the
 // sub-headings between them. They are tied to a notice by its identifier, never by the
 // name of the place, which two villages can share; the name shown is always `lieu`.
-const PLACES = new Map();     // notice → { intro, parts }
+// A town and its church can each have an introduction: their notices then have both.
+const PLACES = new Map();     // notice → [{ intro, parts }], the widest place first
 function addIntroductions(list) {
   for (const intro of list) {
-    let parts = [];           // a sub-heading holds until the next one, or the end of the place
-    for (const id of intro.notices) {
-      const here = intro.sections.filter(s => s.before === id);
-      if (here.length) parts = here;
-      PLACES.set(id, { intro, parts });
-    }
+    const ids = intro.notices, starts = intro.sections.map(s => ids.indexOf(s.before));
+    // A sub-heading holds until the next one, or the end of the place, unless it lists its notices.
+    const holds = intro.sections.map((s, i) => new Set(s.notices || (s.before
+      ? ids.slice(starts[i], Math.min(ids.length, ...starts.filter(at => at > starts[i]))) : [])));
+    for (const id of ids)
+      PLACES.set(id, [...PLACES.get(id) || [], { intro, parts: intro.sections.filter((s, i) => holds[i].has(id)) }]);
   }
 }
 
@@ -534,25 +540,26 @@ const printedText = ({ title, text, note }) => paras('nt-note', [title, text].fi
 let SCANS = null;
 const hasScan = pid => (SCANS = SCANS || new Set(NOTICES.flatMap(n => Object.keys(n.page_geometry)))).has(pid);
 
+const afterLast = intro => intro.sections.filter(s => !s.before);      // printed after the last notice
+const introPage = (intro, i) => esc(+intro.page + i || intro.page);
+function introBody(intro) {
+  const scans = intro.pages.map((pid, i) => hasScan(pid)
+    ? `<a href="${pageURL(pid)}" target="_blank" rel="noopener">p. ${introPage(intro, i)}</a>` : '').filter(Boolean).join(', ');
+  return `${printedText({ text: intro.text, note: intro.note })}${afterLast(intro).map(s =>
+        `<p class="small">After the last inscription, p. ${esc(s.page)}</p>${printedText(s)}`).join('')}
+      ${scans ? `<p class="small">Full scan: ${scans}</p>` : ''}`;
+}
 // Closed at the top of the notice: the reader comes for the inscription.
 function introBlock(n) {
-  const { intro } = PLACES.get(n.id) || {}, vol = volShort(n.volume);
-  if (!intro) return '';
-  const { text, note, page, pages } = intro, nth = i => esc(+page + i || page);
-  const after = intro.sections.filter(s => !s.before);      // printed after the last notice
-  if (!text && !after.length) return '';
-  const scans = pages.map((pid, i) => hasScan(pid)
-    ? `<a href="${pageURL(pid)}" target="_blank" rel="noopener">p. ${nth(i)}</a>` : '').filter(Boolean).join(', ');
-  return `<section class="nt-sec s-place"><details>
-      <summary><h2>Introduction to the place</h2><span class="small">${vol}, ${
-        pages.length > 1 ? `pp. ${nth(0)}–${nth(pages.length - 1)}` : `p. ${nth(0)}`}</span></summary>
-      ${printedText({ text, note })}${after.map(s =>
-        `<p class="small">After the last inscription, p. ${esc(s.page)}</p>${printedText(s)}`).join('')}
-      ${scans ? `<p class="small">Full scan: ${scans}</p>` : ''}</details></section>`;
+  const intros = (PLACES.get(n.id) || []).map(p => p.intro).filter(i => i.text || afterLast(i).length), many = intros.length > 1;
+  return intros.length ? `<section class="nt-sec s-place">${many ? '<h2>Introductions to the place</h2>' : ''}${intros.map(i => `<details>
+      <summary>${many ? `<b lang="hy">${esc(i.title)}</b>` : '<h2>Introduction to the place</h2>'}<span class="small">${volShort(n.volume)}, ${
+        i.pages.length > 1 ? `pp. ${introPage(i, 0)}–${introPage(i, i.pages.length - 1)}` : `p. ${introPage(i, 0)}`}</span></summary>
+      ${introBody(i, n)}</details>`).join('')}</section>` : '';
 }
-// The sub-heading, often a cemetery or a church, follows the monument.
-const partBlock = n => (PLACES.get(n.id)?.parts || []).map(s => section('s-part', 'Section of the volume',
-  `<p class="small">${volShort(n.volume)}, p. ${esc(s.page)}</p>${printedText(s)}`)).join('');
+// The sub-headings, often a cemetery or a church, follow the monument.
+const partBlock = n => section('s-part', 'Section of the volume', (PLACES.get(n.id) || []).flatMap(p => p.parts).map((s, i, all) =>
+  `${s.page === all[i - 1]?.page ? '' : `<p class="small">${volShort(n.volume)}, p. ${esc(s.page)}</p>`}${printedText(s)}`).join(''));
 
 // ---------------------------------------------------------------- render
 let RD = { id: null, kind: null, viewer: null };
@@ -569,7 +576,7 @@ const noticeHTML = (n, idx) => `<article class="nt">
     ${headBlock(n)}${actionsBlock(n)}
     <div class="nt-place">${introBlock(n)}</div>
     ${section('s-text', 'Inscription', textBlock(n))}
-    ${section('s-monument', 'Monument', rowsHTML(monumentRows(n)))}
+    ${section('s-monument', 'Monument', `<div class="where">${rowsHTML(whereRows(n))}${smallMap(placeOf(n))}</div>${rowsHTML(monumentRows(n))}`)}
     <div class="nt-place">${partBlock(n)}</div>
     ${section('s-note', 'Commentary', noteBlock(n))}
     ${section('s-biblio', 'Bibliography', rowsHTML(biblioRows(n)))}
@@ -584,10 +591,21 @@ function renderNotice(n, idx) {
   RD.id = n.id;
   el.innerHTML = noticeHTML(n, idx);
   // On the same notice the introduction stays as it is: the reader may have opened it before
-  // the scripts took over a built page. For another notice it may have to be fetched.
+  // the scripts took over a built page. For another notice it may have to be fetched; so is
+  // the text that a built page leaves out (tools/build-pages.mjs), when the reader opens it.
+  const introduce = () => loadIntroductions(n.volume).then(() => {
+    if (RD.id !== n.id || !PLACES.has(n.id)) return;
+    places().forEach((p, i) => {
+      const open = [...p.querySelectorAll('details')].map(d => d.open);
+      p.innerHTML = [introBlock, partBlock][i](n);
+      p.querySelectorAll('details').forEach((d, j) => { d.open = !!open[j]; });
+    });
+  });
   if (same) places().forEach((p, i) => p.replaceWith(was[i]));
-  else loadIntroductions(n.volume).then(() => {
-    if (RD.id === n.id) places().forEach((p, i) => { p.innerHTML = [introBlock, partBlock][i](n); });
+  else introduce();
+  el.querySelectorAll('.s-place .elsewhere').forEach(p => {
+    const d = p.closest('details');
+    if (d.open) introduce(); else d.ontoggle = introduce;
   });
   col().scrollTop = top;
 

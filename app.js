@@ -49,7 +49,9 @@ const photoURL = pid => {
 // ---------------------------------------------------------------- state
 let NOTICES = [], BYID = new Map(), CORR = {}, VIEW = [], SEL = null, LOADED = false;
 let MISSING = null;   // an identifier in the address that matches no notice
-let F = { vol: '', status: '', flag: '', q: '' };
+const FILTERS = ['vol', 'district', 'place', 'status', 'flag', 'q'];
+const filters = get => Object.fromEntries(FILTERS.map(k => [k, get(k) || '']));
+let F = filters(() => '');
 let sortKey = 'volume', sortAsc = true, page = 0;
 // The edit session. It starts from one notice's Edit button and follows the
 // reader through the result list until Done, a change of filter, or leaving
@@ -175,10 +177,12 @@ const SIGNS = [
 
 // ---------------------------------------------------------------- load
 async function load() {
-  const d = CFG.api
-    ? await (await fetch(CFG.api + '/notices')).json()
-    : { notices: await (await fetch(`${CFG.data}/notices.json`)).json() };
+  const [d, table] = await Promise.all([
+    fetch(CFG.api ? CFG.api + '/notices' : `${CFG.data}/notices.json`).then(r => r.json()).then(r => CFG.api ? r : { notices: r }),
+    CFG.data ? fetch(`${CFG.data}/places.json`).then(r => r.json()).catch(() => null) : null,
+  ]);
   NOTICES = d.notices;
+  if (table) ({ places: GAZ, zones: ZONES } = table);
   NOTICES.forEach(n => BYID.set(n.id, n));
 
   // Corrections come from the data repository itself, not from the copy that
@@ -195,7 +199,7 @@ async function load() {
     mode.title = 'Edits save straight to corrections.jsonl on this computer.';
   }
   const vols = [...new Set(NOTICES.map(n => n.volume))].sort((a, b) => a - b);
-  $('#fvol').innerHTML = '<option value="">All volumes</option>' + vols.map(v =>
+  $('#fvol').innerHTML = $('#mvol').innerHTML = '<option value="">All volumes</option>' + vols.map(v =>
     `<option value="${esc(v)}">${volShort(v)}${VOL_EN[v] ? ' — ' + esc(VOL_EN[v][0]) : ''}</option>`).join('');
   LOADED = true;
   document.querySelectorAll('.loading').forEach(p => { p.hidden = true; });
@@ -217,14 +221,14 @@ function loadIntroductions(v) {
 
 // ---------------------------------------------------------------- addresses
 // In the code an address is always written '#/…':
-//   #/  #/browse?vol=5&q=…  #/notice/<id>?…  #/data  #/about/<section>  #/proofreading
+//   #/  #/browse?vol=5&q=…  #/notice/<id>?…  #/map?vol=5  #/data  #/about/<section>  #/proofreading
 // That is also what the address bar shows when index.html is served as it is.
 // Search engines ignore whatever follows a '#', so the published site has a real
 // page for each instead, and href() gives its address:
 //   #/notice/v5-n27  →  /notice/v5-n27      #/browse?vol=5  →  /volume/5
 //   #/about/cite     →  /about#cite
 let VIEWNAME = 'home', lastRouted = null;
-const VIEWS = ['home', 'browse', 'data', 'about', 'proofreading'];
+const VIEWS = ['home', 'browse', 'map', 'data', 'about', 'proofreading'];
 
 function parseRoute(r = here()) {
   const h = r.replace(/^#\/?/, '');
@@ -277,16 +281,17 @@ const shorten = (t, max) => {
 };
 const noticeTitle = n => {
   const twin = /--(\d+)$/.exec(n.id);     // two notices printed under the same number
+  const p = placeOf(n), where = [p ? p.en : '', region(n.volume)];
   return [[shorten(pub(n, 'monument'), 60), n.lieu].filter(Boolean).join(', '),
-    `Armenian inscription, ${region(n.volume)}`,
+    `Armenian inscription, ${where.filter((w, i) => w && !(i && where[0].startsWith(w))).join(', ')}`,
     `${volShort(n.volume)}, no. ${pub(n, 'numero')}${twin ? ` (${twin[1]})` : ''}, p. ${pub(n, 'page')}`,
   ].filter(Boolean).join(' | ');
 };
 const volumeTitle = v => `${VOL_EN[v][0]} | Armenian inscriptions, ${volShort(v)}`;
 function retitle() {
   const n = VIEWNAME === 'browse' && SEL ? BYID.get(SEL) : null;
-  const volume = VIEWNAME === 'browse' && VOL_EN[F.vol] && !F.status && !F.flag && !F.q;
-  const name = { browse: 'Inscriptions', data: 'Data', about: 'About', proofreading: 'Proofreading' }[VIEWNAME];
+  const volume = VIEWNAME === 'browse' && VOL_EN[F.vol] && FILTERS.every(k => k === 'vol' || !F[k]);
+  const name = { browse: 'Inscriptions', map: 'Map', data: 'Data', about: 'About', proofreading: 'Proofreading' }[VIEWNAME];
   document.title = n ? noticeTitle(n) : volume ? volumeTitle(F.vol)
     : name ? `${name} | ${SITE_NAME}` : `${SITE_NAME} | Armenian inscriptions`;
   if (CFG.paths) redescribe(n ? permalink(n) : address(volume ? `#/browse?vol=${F.vol}` : name ? `#/${VIEWNAME}` : '#/'));
@@ -328,9 +333,10 @@ function route() {
   if (view === 'home') return renderHome();
   if (view === 'proofreading') return renderDash();
   if (view === 'data') { readFilters(r.params, true); apply(false); return renderData(r.params); }
-  // browse
+  // browse, map
   readFilters(r.params);
   apply(false);
+  if (view === 'map') { syncHash(); return openMap(); }
   if (r.name === 'notice' && r.arg) {
     const idx = VIEW.findIndex(n => n.id === r.arg);
     if (idx >= 0) page = Math.floor(idx / PAGE_SIZE);
@@ -344,28 +350,32 @@ function route() {
 }
 
 function readFilters(p, keep = false) {
-  if (keep && ![...p.keys()].some(k => ['vol', 'status', 'flag', 'q'].includes(k))) return;
-  F = { vol: p.get('vol') || '', status: p.get('status') || '', flag: p.get('flag') || '', q: p.get('q') || '' };
+  if (keep && !FILTERS.some(k => p.has(k))) return;
+  F = filters(k => p.get(k));
   page = Math.max(0, (parseInt(p.get('p'), 10) || 1) - 1);
-  $('#fvol').value = F.vol; $('#fstatus').value = F.status;
+  $('#fstatus').value = F.status;
   if (document.activeElement !== $('#q')) $('#q').value = F.q;
 }
 
 function filterQS(f = F, at = page) {
   const p = new URLSearchParams();
-  for (const k of ['vol', 'status', 'flag', 'q']) if (f[k]) p.set(k, f[k]);
+  for (const k of FILTERS) if (f[k]) p.set(k, f[k]);
   if (at) p.set('p', at + 1);
   const s = p.toString();
   return s ? '?' + s : '';
 }
 
+const lists = () => VIEWNAME === 'browse' || VIEWNAME === 'map';
 function syncHash() {
-  if (VIEWNAME !== 'browse') return;
+  if (!lists()) return;
   // The page of the list is left out of a notice's address: it follows from the notice.
-  const r = SEL ? `#/notice/${encodeURIComponent(SEL)}${filterQS(F, 0)}` : '#/browse' + filterQS();
+  const map = '#/map' + filterQS(F, 0), onMap = VIEWNAME === 'map';
+  const r = onMap ? map : SEL ? `#/notice/${encodeURIComponent(SEL)}${filterQS(F, 0)}` : '#/browse' + filterQS();
   if (here() !== r) history.replaceState(null, '', href(r));
   lastRouted = here();
-  $('nav.top a[data-nav=browse]').href = href(r);
+  // The list and the map show the same results: going from one to the other keeps them.
+  $('nav.top a[data-nav=browse]').href = href(onMap ? '#/browse' + filterQS(F, 0) : r);
+  $('nav.top a[data-nav=map]').href = href(map);
   retitle();
 }
 
@@ -423,8 +433,8 @@ const FEATURED = ['v5-n26', 'v5-n48', 'v5-n3', 'v5-n22', 'v2-n2', 'v3-n1'];
 function renderHome() {
   const all = stats(NOTICES), vols = VOLS();
   $('#figures').hidden = true;
-  $('#home-note').innerHTML = `${fmtN(all.reviewed)} notices have been proofread so far. The others were read from the scans
-    automatically and may contain errors; the printed page is authoritative. <a href="${href('#/about/method')}">About the data</a>`;
+  $('#home-note').innerHTML = `All the notices have been checked against the printed volumes, and ${fmtN(all.reviewed)} proofread in full.
+    The printed page is authoritative. <a href="${href('#/about/method')}">About the data</a>`;
   $('#vol-list').innerHTML = vols.map(v => {
     const [title, , year] = VOLUMES[v] || ['', '', ''], [en] = VOL_EN[v] || [''];
     return `<a class="vol" href="${href(`#/browse?vol=${v}`)}"><b>${roman(v)}</b>
@@ -492,7 +502,7 @@ const FLAGS = {
 function renderDash() {
   const all = stats(NOTICES), pc = x => 100 * x / all.n;
   $('#dash-progress').innerHTML = `
-    <p class="big"><b>${fmtN(all.reviewed)}</b> of ${fmtN(all.n)} texts proofread</p>
+    <p class="big"><b>${fmtN(all.reviewed)}</b> of ${fmtN(all.n)} texts proofread in full</p>
     <div class="progress"><i class="p-rev" style="width:${pc(all.reviewed)}%"></i><i class="p-att" style="width:${pc(all.attention)}%"></i></div>
     <div class="key">
       <button data-st="reviewed">See them</button>
@@ -544,7 +554,7 @@ const hay = n => {
   let h = HAY.get(n.id);
   if (h === undefined) {
     h = norm(['monument', 'transcription', 'description', 'reference', 'note']
-      .map(k => pub(n, k)).concat(n.lieu || '').join(' ')) + ' ' + n.id.toLowerCase();
+      .map(k => pub(n, k)).concat(n.lieu || '', placeOf(n) ? placeOf(n).en : '').join(' ')) + ' ' + n.id.toLowerCase();
     HAY.set(n.id, h);
   }
   return h;
@@ -570,6 +580,8 @@ function filtered(f) {
   const q = norm(f.q).trim();
   return NOTICES.filter(n => {
     if (f.vol && n.volume !== f.vol) return false;
+    if (f.district && !inDistrict(placeOf(n), f.district)) return false;
+    if (f.place && !isPlace(placeOf(n), f)) return false;
     if (f.status === 'edited') { if (!anyEdit(n)) return false; }
     else if (f.status && reviewOf(n) !== f.status) return false;
     if (f.flag && !matchFlag(n, f.flag)) return false;
@@ -596,13 +608,10 @@ function apply(sync = true) {
     return sortAsc ? c : -c;
   });
   if (page * PAGE_SIZE >= VIEW.length) page = 0;
-  $('#fchip').innerHTML = F.flag && FLAGS[F.flag]
-    ? `<span class="chip">${esc(FLAGS[F.flag][0])}<button title="Remove this filter" id="unflag">&times;</button></span>` : '';
-  const uf = $('#unflag');
-  if (uf) uf.onclick = () => setFilter({ flag: '' });
   render();
   renderBanner();
   if (sync) syncHash();
+  if (sync && VIEWNAME === 'map') drawMap();
 }
 
 // ---------------------------------------------------------------- lapis
@@ -623,10 +632,13 @@ addEventListener('keydown', e => {
 
 function setFilter(change) {
   if (change.q && change.q.toLowerCase() === 'calfa') showLapis();
+  // A wider choice undoes the narrower ones: a volume, its district, its place.
+  if ('vol' in change) change = { district: '', ...change };
+  if ('district' in change) change = { place: '', ...change };
   Object.assign(F, change);
   page = 0;
   endEdit(false);
-  if (VIEWNAME !== 'browse') { showView('browse'); SEL = null; clearSelection(); }
+  if (!lists()) { showView('browse'); SEL = null; clearSelection(); }
   else if (SEL) clearSelection();
   apply();
 }
@@ -645,13 +657,14 @@ function rowMark(n) {
 
 // The link is the notice's own address; an ordinary click also keeps the filters.
 function rowHTML(n) {
-  const mon = pub(n, 'monument'), inc = incipit(n);
+  const mon = pub(n, 'monument'), inc = incipit(n), p = placeOf(n);
   return `<tr data-id="${esc(n.id)}" class="${n.id === SEL ? 'sel' : ''}">
       <td><div class="ref"><a href="${href(`#/notice/${encodeURIComponent(n.id)}`)}"><b>No. ${esc(pub(n, 'numero'))}</b></a><br>
         <span>${roman(n.volume)} · p. ${esc(pub(n, 'page'))}</span></div></td>
       <td>${rowMark(n)}${mon ? `<div class="mon" lang="hy">${esc(mon)}</div>` : ''}
         ${inc ? `<div class="inc" lang="hy">${esc(inc)}</div>` : '<div class="void">No text</div>'}</td>
-      <td class="c-place"><div class="place" lang="hy">${esc(n.lieu || '')}</div></td>
+      <td class="c-place"><div class="place" lang="hy">${esc(n.lieu || '')}${p ? `<small lang="en">${esc(p.en)}</small>${
+        hasDistrict(p) && !p.en.startsWith(p.district_en) ? `<small lang="en">${esc(p.district_en)}</small>` : ''}` : ''}</div></td>
     </tr>`;
 }
 
@@ -679,20 +692,31 @@ function render() {
   });
 }
 
-// The volumes with the number of notices each holds in the current results.
+// The volumes, and the districts of the one chosen, with the number of notices each holds
+// in the current results. The same on the side of the list and of the map.
 function renderVolNav() {
-  const by = {}, rows = filtered({ ...F, vol: '' });
+  const by = {}, rows = filtered({ ...F, vol: '', district: '', place: '' }), districts = F.vol ? districtsOf(F.vol) : [];
   for (const n of rows) by[n.volume] = (by[n.volume] || 0) + 1;
-  const item = (v, num, name, c) => `<a data-v="${v}" class="${F.vol === v ? 'on' : ''}" ${
-    c ? `href="${esc(href('#/browse' + filterQS({ ...F, vol: v }, 0)))}"` : 'aria-disabled="true"'}>
-    <b>${num}</b><span>${name}</span><i>${fmtN(c)}</i></a>`;
-  $('#volnav').innerHTML = item('', '', 'All volumes', rows.length)
-    + VOLS().map(v => item(v, roman(v), esc((VOL_EN[v] || [''])[0]), by[v] || 0)).join('');
-  $('#volnav').querySelectorAll('[data-v]').forEach(a => a.onclick = e => {
-    if (elsewhere(e) || !a.hasAttribute('href')) return;
-    e.preventDefault();
-    setFilter({ vol: a.dataset.v });
-  });
+  const link = (view, change, c, cls, inner) => `<a class="${cls}" ${c
+    ? `href="${esc(href(`#/${view}` + filterQS({ ...F, district: '', place: '', ...change }, 0)))}"` : 'aria-disabled="true"'}>${inner}<i>${fmtN(c)}</i></a>`;
+  const inside = view => districts.map(d => link(view, { district: d.en }, rows.filter(n => n.volume === F.vol && inDistrict(placeOf(n), d.en)).length,
+    `d d${d.level}${F.district === d.en ? ' on' : ''}`, `<span>${esc(d.name)}</span>`)).join('');
+  const item = (view, v, name, c) => link(view, { vol: v }, c, F.vol === v && !F.district ? 'on' : '', `<b>${v && roman(v)}</b><span>${name}</span>`);
+  for (const [nav, view] of [['#volnav', 'browse'], ['#mapnav', 'map']])
+    $(nav).innerHTML = item(view, '', 'All volumes', rows.length)
+      + VOLS().map(v => item(view, v, esc((VOL_EN[v] || [''])[0]), by[v] || 0) + (v === F.vol ? inside(view) : '')).join('');
+  for (const id of ['#fvol', '#mvol']) $(id).value = F.vol;
+  for (const id of ['#fdist', '#mdist']) {
+    $(id).hidden = !districts.length;
+    $(id).innerHTML = '<option value="">All districts</option>' + districts.map(d =>
+      `<option value="${esc(d.en)}" ${F.district === d.en ? 'selected' : ''}>${esc(d.en)}</option>`).join('');
+  }
+  // The filters that show nowhere else.
+  const status = $('#fstatus').querySelector(`[value="${F.status}"]`), chip = (k, text) => text
+    ? `<span class="chip">${esc(text)}<button title="Remove this filter" data-unset="${k}">&times;</button></span>` : '';
+  const flag = chip('flag', F.flag && FLAGS[F.flag] ? FLAGS[F.flag][0] : '');
+  $('#fchip').innerHTML = chip('place', F.place) + flag;
+  $('#mchip').innerHTML = chip('status', F.status && status ? status.textContent : '') + flag;
 }
 
 // ---------------------------------------------------------------- notation
@@ -831,10 +855,10 @@ function editBar(n) {
   const mine = PENDING[n.id];
   return `<div class="editbar">
     <div class="seg"><label>Text</label>${seg('rev',
-      [['unreviewed', 'Not checked'], ['reviewed', 'Checked'], ['needs_attention', 'Flag']],
+      [['unreviewed', 'Not proofread'], ['reviewed', 'Proofread'], ['needs_attention', 'Flag']],
       reviewOf(n))}</div>
     ${mine && mine.review_status === 'reviewed' && !(CORR[n.id] || {}).review_status
-      ? '<span class="auto-rev" title="Correcting the text marks it checked. Change it if you only fixed part of it.">checked by your edit</span>' : ''}
+      ? '<span class="auto-rev" title="Correcting the text marks it proofread. Change it if you only fixed part of it.">proofread by your edit</span>' : ''}
     <span class="note">${CFG.propose
       ? 'Changes stay in this browser until you send them as a GitHub issue (a GitHub account is required).'
       : 'Changes are saved to this computer.'}</span>
@@ -1411,8 +1435,8 @@ function describe(n, p) {
     <div class="cf-now">${esc({ rejected: 'this notice has no drawing', accepted: 'confirmed',
       unreviewed: 'left open' }[p.crop_status] || p.crop_status)}</div></div>`);
   if (p.review_status) rows.push(`<div class="cf-row"><b>Notice marked</b>
-    <div class="cf-now">${esc({ reviewed: 'checked against the printed page', needs_attention: 'flagged for review',
-      unreviewed: 'not checked' }[p.review_status] || p.review_status)}</div></div>`);
+    <div class="cf-now">${esc({ reviewed: 'proofread against the printed page', needs_attention: 'flagged for review',
+      unreviewed: 'not proofread' }[p.review_status] || p.review_status)}</div></div>`);
   return rows.join('') || '<div class="cf-row"><i>nothing to send</i></div>';
 }
 
@@ -1574,7 +1598,7 @@ function record(n, vals, geo = false) {
   for (const k of EXPORT_FIELDS) r[k] = vals === 'machine' ? (n[k] ?? '') : pub(n, k);
   if (vals === 'both') { r.machine = {}; for (const k of EXPORT_FIELDS) r.machine[k] = n[k] ?? ''; }
   Object.assign(r, {
-    review_status: c.review_status || 'unreviewed',
+    review_status: ['reviewed', 'needs_attention'].includes(c.review_status) ? c.review_status : 'checked',
     corrected_fields: corrected,
     corrected_by: c.updated_by && c.updated_by !== 'local' ? c.updated_by : '',
     corrected_at: c.updated_at || '',
@@ -1583,6 +1607,9 @@ function record(n, vals, geo = false) {
     scan_pages: n.pages, scan_urls: n.pages.map(pageURL),
     permalink: permalink(n),
   });
+  const p = placeOf(n) || {};
+  Object.assign(r, { place: n.lieu || '', place_en: p.en || '', district: p.district || '', district_en: p.district_en || '',
+    latitude: p.at ? p.at[0] : '', longitude: p.at ? p.at[1] : '', position: p.at ? p.position || 'exact' : '' });
   if (geo) Object.assign(r, { page_geometry: n.page_geometry, yolo_boxes: n.yolo_boxes,
                               yolo_box: n.yolo_box, yolo_pairing: n.yolo_pairing });
   return r;
@@ -1597,6 +1624,7 @@ function toCSV(rows, vals, geo = false) {
     ...(vals === 'both' ? EXPORT_FIELDS.map(k => k + '_machine') : []),
     'review_status', 'corrected_fields', 'corrected_by', 'corrected_at', 'approved_by', 'approved_at',
     'crop_page', 'crop_box', 'crop_source', 'scan_pages', 'scan_urls', 'permalink',
+    'place', 'place_en', 'district', 'district_en', 'latitude', 'longitude', 'position',
     ...(geo ? ['page_geometry', 'yolo_boxes', 'yolo_pairing'] : [])];
   const lines = [head.join(',')];
   for (const n of rows) {
@@ -1647,7 +1675,7 @@ async function provenance() {
 function exportMeta(rows, vals, scopeLabel = '') {
   const p = PROV || {};
   return {
-    title: 'Corpus Inscriptionum Armenicarum Electronicum (Divan Hay Vimagrutʻyan, vols I–X, machine-read)',
+    title: 'Corpus Inscriptionum Armenicarum Electronicum (Divan Hay Vimagrutʻyan, vols I–X)',
     publisher: 'Calfa', site: SITE, licence: 'CC BY-SA 4.0',
     licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/',
     generated_at: new Date().toISOString(),
@@ -1661,12 +1689,12 @@ function exportMeta(rows, vals, scopeLabel = '') {
       scans: CFG.images,
     },
     merge_rule: 'Each field takes the published correction when one exists, otherwise the machine extraction. Unsent local edits are excluded.',
-    note: 'Machine-read records may contain errors; the printed page is authoritative.',
+    note: `Read automatically from the printed volumes and checked by ${CHECKED.by}. The printed page is authoritative.`,
   };
 }
 
 const describeFilters = f => [
-  f.vol ? volShort(f.vol) : '', f.status ? `status: ${$('#fstatus').querySelector(`[value="${f.status}"]`).textContent.toLowerCase()}` : '',
+  f.vol ? volShort(f.vol) : '', f.district, f.place, f.status ? `status: ${$('#fstatus').querySelector(`[value="${f.status}"]`).textContent.toLowerCase()}` : '',
   f.flag && FLAGS[f.flag] ? FLAGS[f.flag][0].toLowerCase() : '', f.q ? `search “${f.q}”` : '',
 ].filter(Boolean).join(', ');
 
@@ -1732,12 +1760,15 @@ function renderData(params) {
     ['reference', 'Previous editions (Հրատ.) and photographs (Լուսանկ.), as printed.'],
     ['note', 'Editor’s note.'],
     ['*_machine', 'With “Both”: the machine extraction of each field, whether or not it was corrected.'],
-    ['review_status', 'unreviewed, reviewed (checked against the scan) or needs_attention (flagged).'],
+    ['review_status', `checked (against the printed page, by ${CHECKED.by}), reviewed (proofread in full) or needs_attention (flagged).`],
     ['corrected_fields, corrected_by, corrected_at', 'Fields changed by a specialist, with the contributor and date recorded in the data repository.'],
     ['approved_by, approved_at', 'Editor who reviewed and published a correction from outside the team, and when. Empty for corrections made by the team.'],
     ['crop, crop_status', 'Facsimile drawing box on the scan: page, [x1, y1, x2, y2] in scan pixels, and whether it came from the detector or an editor.'],
     ['scan_pages, scan_urls', 'Scanned page(s) the notice was read from, and their full-resolution images.'],
     ['permalink', 'Address of the notice on this site.'],
+    ['place, place_en', 'Place, as named in the volume, and its English name.'],
+    ['district, district_en', 'District under which the volume lists the place, or the title of the volume.'],
+    ['latitude, longitude, position', 'Position of the place: exact, probable, approximate, or that of the place that contains it.'],
   ].map(([k, d]) => `<tr><td><code>${esc(k)}</code></td><td>${esc(d)}</td></tr>`).join('')}</tbody>`;
 }
 
@@ -1805,7 +1836,7 @@ function renderAbout(sec, params = new URLSearchParams()) {
     }).join('');
     $('#cite-example').textContent = 'Divan hay vimagrutʻyan V (Barkhudaryan 1982), p. 20, no. 27. '
       + `Corpus Inscriptionum Armenicarum Electronicum, Calfa, record v5-n27, ${address('#/notice/v5-n27')} `
-      + '(machine-read, not yet checked; accessed 2026-10-07). CC BY-SA 4.0.';
+      + '(proofread; accessed 2026-12-31). CC BY-SA 4.0.';
     $('#team-corpus').innerHTML = TEAM.corpus.map(personCard).join('');
     $('#lead-artsakh').innerHTML = TEAM.artsakh.map(personLine).join(', ');
     $('#lead-mesrop').innerHTML = TEAM.mesrop.map(personLine).join(', ');
@@ -1818,8 +1849,11 @@ function renderAbout(sec, params = new URLSearchParams()) {
   const id = sec || 'project';
   document.querySelectorAll('#toc a').forEach(a => a.classList.toggle('on', a.dataset.sec === id));
   const el = $('#s-' + id);
-  if (el && sec) el.scrollIntoView({ block: 'start' });
-  else for (const e of [$('#v-about'), $('#v-about .body')]) e.scrollTop = 0;
+  if (el && sec) {
+    const show = () => { if (VIEWNAME === 'about') el.scrollIntoView({ block: 'start' }); };
+    show();
+    document.fonts.ready.then(show);       // the text above takes its place with its fonts
+  } else for (const e of [$('#v-about'), $('#v-about .body')]) e.scrollTop = 0;
 }
 
 // ---------------------------------------------------------------- wiring
@@ -1843,8 +1877,25 @@ $('#q').oninput = () => {
   qt = setTimeout(() => { if (LOADED) setFilter({ q: $('#q').value.trim() }); }, 200);
 };
 $('#q').onkeydown = e => { if (e.key === 'Enter' && LOADED) { clearTimeout(qt); setFilter({ q: $('#q').value.trim() }); } };
-$('#fvol').onchange = () => setFilter({ vol: $('#fvol').value });
+for (const id of ['#fvol', '#mvol']) $(id).onchange = () => setFilter({ vol: $(id).value });
+for (const id of ['#fdist', '#mdist']) $(id).onchange = () => setFilter({ district: $(id).value });
+for (const id of ['#volnav', '#mapnav']) $(id).onclick = e => {
+  const a = e.target.closest('a[href]');
+  if (!a || elsewhere(e)) return;
+  e.preventDefault();
+  const p = parseRoute(here(a)).params;
+  setFilter({ vol: p.get('vol') || '', district: p.get('district') || '' });
+};
+for (const id of ['#fchip', '#mchip']) $(id).onclick = e => {
+  const b = e.target.closest('[data-unset]');
+  if (b) setFilter({ [b.dataset.unset]: '' });
+};
 $('#fstatus').onchange = () => setFilter({ status: $('#fstatus').value });
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-copy-text]');
+  if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.copyText); b.textContent = 'Copied'; } catch (_) { /* it can still be selected by hand */ }
+});
 $('#home-search').onsubmit = e => {
   e.preventDefault();
   const q = $('#hq').value.trim();
@@ -1858,6 +1909,7 @@ if (!moved()) {
   load().catch(err => {
     document.querySelectorAll('.loading').forEach(p => {
       p.textContent = `The corpus could not be loaded (${err.message}).`;
+      p.classList.add('failed');
       p.hidden = false;
     });
   });

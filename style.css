@@ -32,7 +32,11 @@ small,.small,.hint{font-size:13.5px;color:var(--mut)}
 .arm{font-family:var(--arm)}
 .lead{font-size:16.5px;line-height:1.6;color:var(--ink-2);max-width:56ch}
 .void{color:var(--mut);font-size:13px}
-.loading{color:var(--mut)}
+.loading{display:flex;align-items:center;gap:18px;color:var(--mut)}
+.loading:not(.failed)::before{content:"";flex:none;width:60px;height:60px;background:url(assets/calfa-spinner.png) center/contain no-repeat;
+  animation:turn 5s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.loading::before{animation:none !important}}
 
 /* ------------------------------------------------------ buttons and fields */
 input,select,textarea,button{font:inherit;color:inherit;font-family:var(--ui)}
@@ -142,6 +146,14 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14.5px}
 .bigsearch input{flex:1;min-width:0;height:52px;font-size:16px;padding:0 18px !important}
 .bigsearch .b{height:52px;padding:0 26px;font-size:15px}
 #home-note{margin-top:40px;max-width:64ch}
+.assistant{margin:20px 0 44px;max-width:620px}
+.assistant summary{list-style:none}
+.assistant summary::-webkit-details-marker{display:none}
+.assistant h2{margin:24px 0 12px}
+.assistant ol{margin:0 0 14px;padding-left:20px}
+.assistant li{margin-bottom:12px}
+.address{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-top:8px}
+.assistant q{display:block;margin-top:6px;color:var(--ink-2)}
 .vol{display:flex;gap:20px;align-items:baseline;padding:14px 0;border-top:1px solid var(--rule);color:var(--ink);text-decoration:none}
 .vol > b{flex:0 0 44px;font:400 19px var(--ui);color:var(--mut)}
 .vol-t{flex:1;min-width:0}
@@ -177,6 +189,7 @@ table.rows{width:100%;border-collapse:collapse;table-layout:fixed}
 th.c-ref{width:124px}
 th.c-place{width:30%}
 .place{font:14px/1.5 var(--arm);color:var(--ink-2)}
+.place small{display:block;font:13px/1.45 var(--ui)}
 .no-place .c-place{display:none}
 .rows tbody tr{cursor:pointer}
 .rows tbody td{padding:13px 12px;border-top:1px solid var(--rule);vertical-align:top;overflow:hidden}
@@ -198,28 +211,63 @@ th.c-place{width:30%}
 #work{flex:1;display:flex;flex-direction:column;min-height:0}
 #read,#desk{flex:1;min-height:0;min-width:0}
 #read{overflow-y:auto}
-#volnav a{display:flex;gap:16px;align-items:baseline;padding:7px 0;font-size:14.5px;color:var(--ink-2);text-decoration:none;cursor:pointer}
-#volnav b{flex:0 0 32px;font-weight:400;color:var(--mut)}
-#volnav b:empty{display:none}
-#volnav span{flex:1}
-#volnav i{font-style:normal;font-size:13.5px;color:var(--mut);font-variant-numeric:tabular-nums}
-#volnav a:hover{color:var(--accent)}
-#volnav .on,#volnav .on b{color:var(--ink);font-weight:600}
-#volnav [aria-disabled]{opacity:.4;pointer-events:none}
+.volnav a{display:flex;gap:16px;align-items:baseline;padding:7px 0;font-size:14.5px;color:var(--ink-2);text-decoration:none;cursor:pointer}
+.volnav b{flex:0 0 32px;font-weight:400;color:var(--mut)}
+.volnav b:empty{display:none}
+.volnav span{flex:1}
+.volnav i{font-style:normal;font-size:13.5px;color:var(--mut);font-variant-numeric:tabular-nums}
+.volnav a:hover{color:var(--accent)}
+.volnav .on,.volnav .on b{color:var(--ink);font-weight:600}
+.volnav [aria-disabled]{opacity:.4;pointer-events:none}
+.volnav .d{padding:4px 0 4px 48px;font-size:14px}      /* the districts, under their volume */
+.volnav .d1{padding-left:64px}
+.volnav .d + a:not(.d){margin-top:6px}
 
 /* Filters on the side, results in the body; a notice takes their place. */
 #list{flex:1;display:grid;grid-template-columns:var(--split) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
 .lbar{grid-row:1/3;background:var(--tint);padding:var(--pad);overflow-y:auto}
 .lbar > *{max-width:400px}
-#volnav{margin:36px 0 28px}
+.volnav{margin:36px 0 28px}
 .count{display:block;margin-top:6px}
 #fstatus{display:block;width:100%;background-color:#fff}
-#fchip{display:block;margin-top:16px}
-.chip{background:#fff}
+.chip{margin:16px 8px 0 0;background:#fff}
 #scroll{padding:0 44px}   /* no padding on top: the rows would show above the sticky header */
 #scroll .loading{padding:14px 12px}
 #pager{padding:14px var(--pad)}
-body.has-notice #list,body:not(.has-notice) #detail,#fvol{display:none}
+body.has-notice #list,body:not(.has-notice) #detail,.narrow{display:none}
+
+/* -------------------------------------------------------------------- map */
+#v-map{display:grid;grid-template-columns:minmax(300px,28%) minmax(0,1fr)}
+#v-map .lbar{grid-row:auto;padding:var(--pad) 32px}
+#map{position:relative;z-index:0;background:#fff;font:14px/1.5 var(--ui)}
+#map .loading{padding:var(--pad)}
+#map .leaflet-tile-pane,.smallmap img{opacity:.42}      /* the relief stays behind what is written on it */
+#map.near .leaflet-tile-pane{opacity:.3}
+#map .leaflet-names-pane,#map .leaflet-districts-pane{transition:opacity .12s}
+#map.zooming .leaflet-names-pane,#map.zooming .leaflet-districts-pane{opacity:0;transition:none}
+.map-point{fill:var(--accent);fill-opacity:.85;stroke:#fff;stroke-width:1.3;stroke-opacity:1}
+.map-zone{fill-opacity:.12;stroke-width:1.4;stroke-opacity:.8}
+.t0{fill:#d9a400;stroke:#b98a00} .t1{fill:#7a5cc8;stroke:#7a5cc8} .t2{fill:#d1497a;stroke:#d1497a} .t3{fill:#2f8f6b;stroke:#2f8f6b}
+.map-name,.map-district,.smallmap b{white-space:nowrap;text-shadow:0 0 2px #fff,0 0 3px #fff,1px 0 2px #fff,-1px 0 2px #fff,0 1px 2px #fff,0 -1px 2px #fff,
+  1px 1px 2px #fff,-1px -1px 2px #fff,1px -1px 2px #fff,-1px 1px 2px #fff}
+.map-name{position:absolute;max-width:218px;margin:0 -4px;padding:0 4px;overflow:hidden;text-overflow:ellipsis;font:500 12.5px/16px var(--ui);color:var(--ink)}
+.map-district{position:absolute;font:400 14px/18px var(--ui);letter-spacing:.09em;color:#54493d}
+#map a{color:var(--accent)}
+#map .leaflet-bar{border:0;border-radius:var(--r);overflow:hidden}
+#map .leaflet-bar a{width:36px;height:36px;border-color:var(--rule);color:var(--ink);font:400 20px/36px var(--ui)}
+#map .leaflet-bar a:hover{background:var(--tint)}
+#map .leaflet-control-scale-line{border-color:var(--ink-2);background:none;color:var(--ink-2);text-shadow:none}
+#map .leaflet-control-attribution{background:rgba(255,255,255,.75);color:var(--mut);font-size:11.5px}
+#map .leaflet-tooltip{border:0;border-radius:var(--r);box-shadow:none;outline:1px solid var(--rule);color:var(--ink);font-size:13px}
+#map .leaflet-tooltip::before{display:none}
+#map .leaflet-popup-content-wrapper{border-radius:var(--r);box-shadow:none;outline:1px solid var(--rule)}
+#map .leaflet-popup-tip{box-shadow:none}
+#map .leaflet-popup-content{margin:16px 20px;font-size:14px;line-height:1.5}
+#map .leaflet-popup-content p{margin:0}
+#map .leaflet-popup-content h3{padding-right:16px;font:600 15px/1.4 var(--ui)}
+#map .leaflet-popup-content .arm{font-size:15px;color:var(--ink-2)}
+#map .leaflet-popup-content section + section{margin-top:14px;padding-top:14px;border-top:1px solid var(--rule)}
+#map a.leaflet-popup-close-button{width:30px;height:30px;font:400 18px/30px var(--ui);color:var(--mut)}
 
 /* ----------------------------------------------------------------- notice */
 .nt-nav{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap}
@@ -239,6 +287,17 @@ body.has-notice #list,body:not(.has-notice) #detail,#fvol{display:none}
 .nt-pending{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:20px;padding:14px 18px;background:var(--accent-soft);border-radius:var(--r)}
 .nt-pending p{flex:1;min-width:220px}
 .nt-pending .b:not(.b-bare){background:#fff}
+
+/* Where the inscription is: the names, and a small map beside them when there is room. */
+.where{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:24px 40px;margin-bottom:22px}
+.links{margin-top:4px}
+.smallmap{position:relative;display:block;height:240px;max-width:480px;overflow:hidden;border-radius:var(--r);background:#fff;color:var(--ink-2);text-decoration:none}
+.smallmap:hover{color:var(--ink)}
+.smallmap img{position:absolute;width:256px;height:256px;max-width:none}
+.smallmap b{position:absolute;transform:translate(9px,-50%);font:400 11.5px/16px var(--ui)}
+.smallmap b::before{content:"";position:absolute;left:-11px;top:6px;width:4px;height:4px;border-radius:50%;background:currentColor}
+.smallmap i{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px #fff}
+.smallmap small{position:absolute;right:6px;bottom:3px;font-size:10.5px;line-height:1.3}
 
 /* The text. Signs keep one quiet colour: they are read, not signalled. */
 .tx{font-family:var(--arm);line-height:1.85;white-space:pre-wrap;overflow-wrap:break-word}
@@ -275,8 +334,11 @@ ins{color:var(--ok);text-decoration-thickness:2px;text-underline-offset:4px}
 .s-place summary{padding:0}
 .s-place summary .small{display:block}
 .s-place summary::after,.s-place [open] > summary::after{content:none}
-.s-place h2::after{content:" +"}
-.s-place [open] h2::after{content:" −"}
+.s-place summary > :first-child::after{content:" +";font-family:var(--ui)}
+.s-place [open] > summary > :first-child::after{content:" −"}
+.s-place b{font:500 16px/1.5 var(--arm);overflow-wrap:break-word}     /* the title of each, when there are several */
+.s-place h2 ~ details{margin-top:14px}
+.s-place [open] + details{margin-top:28px}
 
 /* Images. */
 .cropwin{position:relative;overflow:hidden;width:100%;background:var(--tint)}   /* tint: until the scan arrives */
@@ -558,18 +620,27 @@ footer.site a:hover{color:var(--accent);text-decoration:underline}
 
   body:not(.has-notice) #list{display:flex;flex-direction:column}
   #scroll{flex:1;padding:0}
-  .lbar{display:flex;flex-wrap:wrap;gap:8px;background:none;padding:12px 20px;overflow:visible}
-  .lbar h1,#volnav{display:none}
-  #fvol,#fstatus{display:block;flex:1 1 130px;width:auto;min-width:0;background-color:var(--tint)}
+  #v-map{display:flex;flex-direction:column}
+  #map{flex:1}
+  .lbar,#v-map .lbar{display:flex;flex-wrap:wrap;gap:8px;background:none;padding:12px 20px;overflow:visible}
+  .lbar h1,.volnav{display:none}
+  .narrow,#fstatus{display:block;flex:1 1 130px;width:auto;min-width:0;background-color:var(--tint)}
   .count{order:3;flex-basis:100%;margin:0;font-size:13px}
-  #fchip{margin:0}
-  .chip{background:var(--accent-soft)}
+  #fchip:empty,#mchip:empty{display:none}
+  .chip{margin:0;background:var(--accent-soft)}
   #pager{padding:10px 20px}
   .rows th:first-child,.rows td:first-child{padding-left:20px}
-  .rows thead th{padding-top:10px}
-  .rows .c-place{display:none}
+  .rows,.rows thead,.rows tbody{display:block}      /* the place under the notice */
+  .rows tr{display:grid;grid-template-columns:100px minmax(0,1fr)}
+  .rows thead{position:sticky;top:0;z-index:2}
+  .rows thead th{position:static;padding-top:10px}
+  .rows th.c-place,.no-place .c-place{display:none}
+  .rows:not(.no-place) td.c-place{grid-column:2;border-top:0;padding-top:0}
+  .rows:not(.no-place) td:nth-child(2){padding-bottom:6px}
+  .rows td:first-child{grid-row:1/3}
+  .rows:not(.no-place) td:first-child{padding-right:0}
   #scroll .loading{padding:14px 20px}
-  th.c-ref{width:100px}
+  th.c-ref{width:auto}
 
   .nt h1{font-size:27px}
   .nt h1.mid{font-size:22px}
