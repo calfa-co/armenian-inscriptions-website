@@ -82,8 +82,8 @@ const roman = v => ROMAN[+v] || v;
 // record is what a visitor sees.
 const P = id => (EDITING && id === SEL) ? PENDING[id] : undefined;
 
-// Effective value: the human correction when one exists, the machine value
-// otherwise. The machine value is never overwritten, only shadowed.
+// Effective value: the correction made on the site when one exists, the text of
+// notices.jsonl otherwise.
 const pub = (n, k) => {
   const c = CORR[n.id];
   return (c && c.fields && k in c.fields) ? c.fields[k] : (n[k] ?? '');
@@ -1589,14 +1589,13 @@ function pubCrop(n) {
   return n.yolo_box ? { ...detected(n), source: 'detector' } : null;
 }
 
-function record(n, vals, geo = false) {
+function record(n, geo = false) {
   const c = CORR[n.id] || {};
   const corrected = EDITABLE.filter(k => c.fields && k in c.fields && c.fields[k] !== (n[k] ?? ''));
   const vt = VOLUMES[n.volume];
   const r = { id: n.id, volume: n.volume,
     volume_title: vt ? vt[0] : '', volume_editors: vt ? vt[1] : '', volume_year: vt ? vt[2] : '' };
-  for (const k of EXPORT_FIELDS) r[k] = vals === 'machine' ? (n[k] ?? '') : pub(n, k);
-  if (vals === 'both') { r.machine = {}; for (const k of EXPORT_FIELDS) r.machine[k] = n[k] ?? ''; }
+  for (const k of EXPORT_FIELDS) r[k] = pub(n, k);
   Object.assign(r, {
     review_status: ['reviewed', 'needs_attention'].includes(c.review_status) ? c.review_status : 'checked',
     corrected_fields: corrected,
@@ -1619,18 +1618,16 @@ const csvCell = v => {
   const s = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
-function toCSV(rows, vals, geo = false) {
+function toCSV(rows, geo = false) {
   const head = ['id', 'volume', 'volume_title', 'volume_year', ...EXPORT_FIELDS,
-    ...(vals === 'both' ? EXPORT_FIELDS.map(k => k + '_machine') : []),
     'review_status', 'corrected_fields', 'corrected_by', 'corrected_at', 'approved_by', 'approved_at',
     'crop_page', 'crop_box', 'crop_source', 'scan_pages', 'scan_urls', 'permalink',
     'place', 'place_en', 'district', 'district_en', 'latitude', 'longitude', 'position',
     ...(geo ? ['page_geometry', 'yolo_boxes', 'yolo_pairing'] : [])];
   const lines = [head.join(',')];
   for (const n of rows) {
-    const r = record(n, vals, geo);
+    const r = record(n, geo);
     const flat = { ...r,
-      ...(vals === 'both' ? Object.fromEntries(EXPORT_FIELDS.map(k => [k + '_machine', r.machine[k]])) : {}),
       corrected_fields: r.corrected_fields.join(' '),
       crop_page: r.crop ? r.crop.page : '', crop_box: r.crop ? r.crop.box.join(' ') : '',
       crop_source: r.crop ? r.crop.source : '',
@@ -1652,7 +1649,7 @@ let PROV = null;
 async function provenance() {
   if (PROV) return PROV;
   const noticesURL = CFG.data ? new URL(`${CFG.data}/notices.json`, document.baseURI).href : null;
-  PROV = { notices: { url: noticesURL }, corrections: { url: CFG.live } };
+  PROV = { notices: { url: noticesURL }, repository: {} };
   if (noticesURL) {
     try {
       const r = await fetch(noticesURL, { method: 'HEAD', cache: 'no-cache' });
@@ -1661,34 +1658,36 @@ async function provenance() {
   }
   if (CFG.propose) {
     try {
-      const r = await fetch(`https://api.github.com/repos/${CFG.propose}/commits?path=corrections.json&per_page=1`);
+      // The whole data repository: the texts are corrected in notices.jsonl as well as in corrections.json.
+      const r = await fetch(`https://api.github.com/repos/${CFG.propose}/commits?per_page=1`);
       if (r.ok) {
         const [c] = await r.json();
-        if (c) Object.assign(PROV.corrections, { commit: c.sha, date: c.commit.committer.date, html: c.html_url,
-          pinned: `https://raw.githubusercontent.com/${CFG.propose}/${c.sha}/corrections.json` });
+        if (c) PROV.repository = { commit: c.sha, date: c.commit.committer.date, html: c.html_url,
+          pinned: `https://github.com/${CFG.propose}/tree/${c.sha}` };
       }
     } catch (_) {}
   }
   return PROV;
 }
 
-function exportMeta(rows, vals, scopeLabel = '') {
+function exportMeta(rows, scopeLabel = '') {
   const p = PROV || {};
   return {
     title: 'Corpus Inscriptionum Armenicarum Electronicum (Divan Hay Vimagrutʻyan, vols I–X)',
     publisher: 'Calfa', site: SITE, licence: 'CC BY-SA 4.0',
     licence_url: 'https://creativecommons.org/licenses/by-sa/4.0/',
     generated_at: new Date().toISOString(),
-    scope: scopeLabel, records: rows.length, values: vals,
+    scope: scopeLabel, records: rows.length,
     sources: {
       notices: { url: (p.notices || {}).url || null, last_modified: (p.notices || {}).modified || null },
       corrections: { url: CFG.live, loaded_at: CORR_AT ? CORR_AT.toISOString() : null,
-                     latest_commit: (p.corrections || {}).commit || null,
-                     latest_commit_date: (p.corrections || {}).date || null,
                      records: Object.keys(CORR).length },
+      repository: { url: CFG.propose ? `https://github.com/${CFG.propose}` : null,
+                    latest_commit: (p.repository || {}).commit || null,
+                    latest_commit_date: (p.repository || {}).date || null },
       scans: CFG.images,
     },
-    merge_rule: 'Each field takes the published correction when one exists, otherwise the machine extraction. Unsent local edits are excluded.',
+    merge_rule: 'Each field takes the correction published on the site when one exists, otherwise the text of notices.jsonl. Unsent local edits are excluded.',
     note: `Read automatically from the printed volumes and checked by ${CHECKED.by}. The printed page is authoritative.`,
   };
 }
@@ -1713,19 +1712,17 @@ function renderData(params) {
 
   const opts = () => {
     const scope = document.querySelector('input[name=scope]:checked').value;
-    const vals = document.querySelector('input[name=vals]:checked').value;
     const fmt = document.querySelector('input[name=fmt]:checked').value;
     const geo = $('#exp-geo').checked;
     const vol = $('#exp-vol').value;
     const rows = scope === 'all' ? NOTICES : scope === 'vol' ? NOTICES.filter(n => n.volume === vol) : VIEW;
     const label = scope === 'all' ? 'all notices' : scope === 'vol' ? volShort(vol) : `results: ${describeFilters(F)}`;
     const tag = scope === 'all' ? 'all' : scope === 'vol' ? `vol${vol}` : 'results';
-    return { scope, vals, fmt, geo, rows, label, tag };
+    return { scope, fmt, geo, rows, label, tag };
   };
   const summary = () => {
     const o = opts();
-    $('#exp-sum').textContent = `${fmtN(o.rows.length)} records · ${o.fmt.toUpperCase()} · ${
-      { current: 'current values', machine: 'machine values only', both: 'current and machine values' }[o.vals]}`;
+    $('#exp-sum').textContent = `${fmtN(o.rows.length)} records · ${o.fmt.toUpperCase()}`;
   };
   document.querySelectorAll('#exp input, #exp select').forEach(i => i.onchange = summary);
   summary();
@@ -1737,12 +1734,12 @@ function renderData(params) {
     go.disabled = true; go.textContent = 'Preparing…';
     await provenance();
     const date = new Date().toISOString().slice(0, 10);
-    const sha = PROV.corrections.commit ? '_' + PROV.corrections.commit.slice(0, 7) : '';
+    const sha = PROV.repository.commit ? '_' + PROV.repository.commit.slice(0, 7) : '';
     const base = `armenian-inscriptions_${o.tag}_${date}${sha}`;
-    if (o.fmt === 'csv') download(base + '.csv', toCSV(o.rows, o.vals, o.geo), 'text/csv');
+    if (o.fmt === 'csv') download(base + '.csv', toCSV(o.rows, o.geo), 'text/csv');
     else if (o.fmt === 'json') download(base + '.json', JSON.stringify({
-      meta: exportMeta(o.rows, o.vals, o.label), records: o.rows.map(n => record(n, o.vals, o.geo)) }, null, 1), 'application/json');
-    else download(base + '.jsonl', o.rows.map(n => JSON.stringify(record(n, o.vals, o.geo))).join('\n') + '\n', 'application/x-ndjson');
+      meta: exportMeta(o.rows, o.label), records: o.rows.map(n => record(n, o.geo)) }, null, 1), 'application/json');
+    else download(base + '.jsonl', o.rows.map(n => JSON.stringify(record(n, o.geo))).join('\n') + '\n', 'application/x-ndjson');
     go.disabled = false; go.textContent = 'Download';
   };
 
@@ -1759,7 +1756,6 @@ function renderData(params) {
     ['nb_lignes', 'Number of lines, as stated by the editor.'],
     ['reference', 'Previous editions (Հրատ.) and photographs (Լուսանկ.), as printed.'],
     ['note', 'Editor’s note.'],
-    ['*_machine', 'With “Both”: the machine extraction of each field, whether or not it was corrected.'],
     ['review_status', `checked (against the printed page, by ${CHECKED.by}), reviewed (proofread in full) or needs_attention (flagged).`],
     ['corrected_fields, corrected_by, corrected_at', 'Fields changed by a specialist, with the contributor and date recorded in the data repository.'],
     ['approved_by, approved_at', 'Editor who reviewed and published a correction from outside the team, and when. Empty for corrections made by the team.'],
@@ -1773,16 +1769,17 @@ function renderData(params) {
 }
 
 function renderSources() {
-  const p = PROV || { notices: {}, corrections: {} };
+  const p = PROV || { notices: {}, repository: {} };
   const repo = CFG.propose ? `https://github.com/${CFG.propose}` : null;
   const ext = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener">${t}</a>`;
   $('#srcs').innerHTML = rowsHTML([
     ['Notices', `${fmtN(NOTICES.length)} records${p.notices.modified ? `, published ${esc(longDate(p.notices.modified))}` : ''}
       ${repo ? `<br>${ext(`${repo}/blob/main/notices.jsonl`, 'notices.jsonl')} on GitHub` : ''}`],
     ['Corrections', `${fmtN(Object.keys(CORR).length)} records${CORR_AT && CFG.live ? `, read live at ${CORR_AT.toTimeString().slice(0, 5)}` : ''}
-      ${CFG.live ? `<br>${ext(CFG.live, 'corrections.json')}` : ''}${repo ? `<br>${ext(`${repo}/commits/main/corrections`, 'History')}` : ''}
-      ${p.corrections.commit ? `<br>Latest commit ${ext(p.corrections.html, `<code>${p.corrections.commit.slice(0, 7)}</code>`)}, ${esc(longDate(p.corrections.date))}
-        (${ext(p.corrections.pinned, 'pinned copy')})` : ''}`],
+      ${CFG.live ? `<br>${ext(CFG.live, 'corrections.json')}` : ''}`],
+    ...(repo ? [['Data repository', `${ext(`${repo}/commits/main`, 'History')}
+      ${p.repository.commit ? `<br>Latest commit ${ext(p.repository.html, `<code>${p.repository.commit.slice(0, 7)}</code>`)}, ${esc(longDate(p.repository.date))}
+        (${ext(p.repository.pinned, 'pinned copy')})` : ''}`]] : []),
     ['Page scans', `<code>${esc((CFG.images || '/page').replace(/^https?:\/\//, ''))}/vol&lt;n&gt;/&lt;scan&gt;.jpg</code>`],
   ]);
 }

@@ -649,6 +649,6 @@ function renderNotice(n, idx) {
     setTimeout(() => { b.textContent = was; }, 1400);
   });
   all('[data-dl]', b => b.onclick = () => b.dataset.dl === 'csv'
-    ? download(`${n.id}.csv`, toCSV([n], 'current'), 'text/csv')
-    : download(`${n.id}.json`, JSON.stringify({ meta: exportMeta([n], 'current'), records: [record(n, 'current')] }, null, 1), 'application/json'));
+    ? download(`${n.id}.csv`, toCSV([n]), 'text/csv')
+    : download(`${n.id}.json`, JSON.stringify({ meta: exportMeta([n]), records: [record(n)] }, null, 1), 'application/json'));
 }
