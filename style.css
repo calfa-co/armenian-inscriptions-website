@@ -243,6 +243,7 @@ body.has-notice #list,body:not(.has-notice) #detail,.narrow{display:none}
 #map .loading{padding:var(--pad)}
 #map .leaflet-tile-pane,.smallmap img{opacity:.42}      /* the relief stays behind what is written on it */
 #map.near .leaflet-tile-pane{opacity:.3}
+#map.near .map-zone{fill-opacity:.12}
 #map .leaflet-names-pane,#map .leaflet-districts-pane{transition:opacity .12s}
 #map.zooming .leaflet-names-pane,#map.zooming .leaflet-districts-pane{opacity:0;transition:none}
 .map-point{fill:var(--accent);fill-opacity:.85;stroke:#fff;stroke-width:1.3;stroke-opacity:1}
