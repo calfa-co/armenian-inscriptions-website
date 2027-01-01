@@ -101,7 +101,7 @@ for (const n of page.corpus.notices) {
   if (at !== undefined) n.place = at; else if (n.lieu) unknown.add(`${n.volume} ${n.lieu}`);
 }
 if (unknown.size) console.warn(`build-pages: not in places.tsv: ${[...unknown].join('; ')}`);
-page.corpus.zones = zonesOf(page.corpus.places);
+page.corpus.zones = zonesOf(page.corpus.places, JSON.parse(read('assets/border.json')).line);
 if (!page.corpus.notices.length || !Object.keys(page.corpus.corrections).length) fail('the corpus is empty');
 site('NOTICES = corpus.notices; CORR = corpus.corrections; GAZ = corpus.places; NOTICES.forEach(n => BYID.set(n.id, n)); addIntroductions(corpus.introductions); apply(false)');
 // The text of an introduction is written in the page of the first notice of the place only.

@@ -3,10 +3,11 @@
 // The places: names, districts and links, the small map of a notice, and the Map.
 // All that is said of a place comes from places.tsv in the data repository, through
 // data/places.json (tools/build-pages.mjs). Only the relief is asked of a map service.
+// The border of Armenia is in assets/border.json, with its source.
 //
 // Loaded before notice.js and app.js; nothing here runs until they call it.
 
-let GAZ = [], ZONES = [];              // the table of places; the outline of each district
+let GAZ = [], ZONES = [];              // the table of places; the area of each district
 const placeOf = n => GAZ[n.place];     // nothing for a notice whose place is not in the table
 
 // ---------------------------------------------------------------- districts
@@ -101,13 +102,14 @@ function smallMap(p) {
 // ---------------------------------------------------------------- the Map
 // One circle for each position, as large as the number of inscriptions there.
 const HOME = [[38.75, 43.35], [41.45, 47.25]];         // Armenia and Artsakh
-let LMAP = null, POINTS = [], OUTLINES = [], SEEN = [];
+let LMAP = null, POINTS = [], AREAS = [], SEEN = [], BORDER = null;
 
 const later = (tag, attrs) => new Promise((done, failed) =>
   document.head.append(Object.assign(document.createElement(tag), attrs, { onload: done, onerror: failed })));
 let leaflet = null;
 const loadLeaflet = () => leaflet = leaflet || Promise.all([
   later('link', { rel: 'stylesheet', href: 'assets/leaflet/leaflet.css' }), later('script', { src: 'assets/leaflet/leaflet.js' }),
+  fetch('assets/border.json').then(r => r.json()).then(b => { BORDER = b; }).catch(() => {}),     // the map does without
 ]).catch(() => { leaflet = null; });
 
 async function openMap() {
@@ -127,15 +129,18 @@ function makeMap() {
   L.control.scale({ imperial: false }).addTo(LMAP);
   L.tileLayer(`${RELIEF}{z}/{y}/{x}`, { maxZoom: 16, maxNativeZoom: 13,
     attribution: outside('https://www.esri.com', 'Powered by Esri') }).addTo(LMAP);
-  for (const [name, z] of [['zones', 402], ['districts', 404], ['circles', 420], ['names', 440]])
+  for (const [name, z] of [['zones', 402], ['border', 403], ['districts', 404], ['circles', 420], ['names', 440]])
     Object.assign(LMAP.createPane(name).style, { zIndex: z, pointerEvents: 'none' });
   const still = { interactive: false, bubblingMouseEvents: false };
 
-  OUTLINES = ZONES.map(z => {
+  // One line only, and it is a real one: the area of a district has none.
+  if (BORDER) L.polyline([...BORDER.line, BORDER.line[0]], { ...still, className: 'map-border', pane: 'border', smoothFactor: 0,
+    attribution: outside(BORDER.url, 'border: OCHA') }).addTo(LMAP);
+  AREAS = ZONES.map(z => {
     const name = z.district_en.split(', ').pop(), label = document.createElement('div');
     label.className = 'map-district'; label.textContent = name;
-    const line = L.polygon(z.rings.map(r => [r]), { ...still, className: `map-zone t${z.tint}`, pane: 'zones', smoothFactor: 0 });
-    return { ...z, label, line, centre: line.getBounds().getCenter() };
+    const shape = L.polygon(z.rings.map(r => [r]), { ...still, className: `map-zone t${z.tint}`, pane: 'zones', smoothFactor: 0 });
+    return { ...z, label, shape, centre: shape.getBounds().getCenter() };
   });
   const by = new Map();
   for (const p of GAZ) if (p.at) by.set(p.at.join(), [...by.get(p.at.join()) || [], p]);
@@ -191,9 +196,9 @@ function drawMap() {
   POINTS.forEach(q => { q.circle.remove(); q.n = q.places.reduce((s, p) => s + p.n, 0); });
   SEEN = POINTS.filter(q => q.n).sort((a, b) => b.n - a.n);
   SEEN.forEach(q => q.circle.addTo(LMAP));       // the small ones over the large ones
-  for (const z of OUTLINES) {
+  for (const z of AREAS) {
     z.on = SEEN.some(q => q.places.some(p => p.n && p.volume === z.volume && p.district_en === z.district_en));
-    if (z.on) z.line.addTo(LMAP); else z.line.remove();
+    if (z.on) z.shape.addTo(LMAP); else z.shape.remove();
   }
   const now = filterQS(F, 0);
   if (LMAP.shows !== now) { LMAP.shows = now; LMAP.closePopup(); frameMap(); }
@@ -260,7 +265,7 @@ function writeNames() {
     if (!el.isConnected) LMAP.getPane(pane).append(el);
   };
 
-  for (const d of OUTLINES) {
+  for (const d of AREAS) {
     d.label.remove();
     if (!d.on || z < 8) continue;
     const c = LMAP.latLngToLayerPoint(d.centre);

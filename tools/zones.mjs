@@ -1,14 +1,15 @@
-/* The outline of each district on the map: a rounded line around its places, which stops
-   halfway to the places of another district. It follows the table of places and nothing else. */
+/* The area of each district on the map: a rounded shape around its places, which stops halfway
+   to the places of another district, and at the border of Armenia. It follows the table of
+   places and that border, and nothing else: it is not the limit of the district. */
 
 const AROUND = 4, GAP = .6;     // km: beyond the outermost places, and between two districts
 const APART = 20;               // km: a place further than this from all the others is left out
-const FEWEST = 3;               // positions a district needs to be outlined, and
-const MOST = 2 / 3;             // the part of them that must stand together: a country has no outline,
+const FEWEST = 3;               // positions a district needs to have an area, and
+const MOST = 2 / 3;             // the part of them that must stand together: a country has no area,
                                 // nor has a town, whose places are all within AROUND of each other
-const STEP = .5;                // km: the grid the line is drawn on
+const STEP = .5;                // km: the grid the shape is drawn on
 
-export function zonesOf(places) {
+export function zonesOf(places, border) {
   const districts = new Map();
   for (const { at, volume, district_en } of places) {
     if (!at || !district_en) continue;
@@ -17,13 +18,17 @@ export function zonesOf(places) {
   }
   const all = [...districts.values()].map(d => ({ ...d, at: together([...d.at.values()]), positions: d.at.size }));
   const zones = all.filter(d => d.at.length >= FEWEST && d.at.length >= MOST * d.positions && width(d.at) > AROUND)
-    .map(d => ({ volume: d.volume, district_en: d.district_en, rings: outline(d, all) })).filter(z => z.rings.length);
+    .map(d => ({ volume: d.volume, district_en: d.district_en, rings: outline(d, all), at: d.at })).filter(z => z.rings.length);
   // One of a few tints, never that of a neighbour.
   zones.forEach((z, i) => {
     const beside = new Set(zones.slice(0, i).filter(o => touching(z, o)).map(o => o.tint));
     z.tint = [0, 1, 2, 3].find(t => !beside.has(t)) ?? 0;
   });
-  return zones;
+  // A district keeps to the side of the border where most of its places are.
+  return zones.map(({ at, rings, ...z }) => {
+    const inside = at.filter(p => within(p, border)).length * 2 > at.length;
+    return { ...z, rings: rings.flatMap(r => cut(r, border, inside)) };
+  });
 }
 const touching = (a, b) => a.rings.flat().some(p => {
   const [kx, ky] = scale(p[0]);
@@ -97,6 +102,40 @@ function fromHull(p, hull) {
     best = Math.min(best, Math.hypot(px - t * dx, py - t * dy));
   });
   return out ? best : 0;
+}
+
+// Is a point inside a ring?
+const within = ([y, x], ring) => ring.reduce((is, [b, a], i) => {
+  const [d, c] = ring.at(i - 1);
+  return (b > y) !== (d > y) && x < a + (c - a) * (y - b) / (d - b) ? !is : is;
+}, false);
+
+// The part of a ring inside the border, or outside it. Both lines are turned so that this part is
+// on their left; then one is followed to where they cross, and the other from there, and so on.
+function cut(ring, border, inside) {
+  const area = r => r.reduce((s, [y, x], i) => s + r.at(i - 1)[1] * y - x * r.at(i - 1)[0], 0);
+  const turned = (r, left) => area(r) > 0 === left ? r : [...r].reverse();
+  // Moved by a centimetre: no point of one line is then on the other.
+  const a = turned(ring.map(([y, x]) => [y + 1.3e-7, x + 1.7e-7]), true), b = turned(border, inside);
+  const crossings = [];
+  a.forEach((p, i) => b.forEach((q, j) => {
+    const p2 = a[(i + 1) % a.length], q2 = b[(j + 1) % b.length];
+    const [dy, dx, ey, ex, fy, fx] = [p2[0] - p[0], p2[1] - p[1], q2[0] - q[0], q2[1] - q[1], q[0] - p[0], q[1] - p[1]];
+    const turn = dx * ey - dy * ex, t = (fx * ey - fy * ex) / turn, u = (fx * dy - fy * dx) / turn;
+    if (t >= 0 && t < 1 && u >= 0 && u < 1) crossings.push({ at: [p[0] + t * dy, p[1] + t * dx], a: i + t, b: j + u, enters: turn < 0 });
+  }));
+  if (!crossings.length) return within(a[0], border) === inside ? [ring] : [];
+  const follow = (line, k, from, out) => {
+    const order = [...crossings].sort((c, d) => c[k] - d[k]), to = order[(order.indexOf(from) + 1) % order.length], n = line.length;
+    out.push(from.at);
+    for (let i = Math.floor(from[k]) + 1, end = Math.floor(to[k]) + (to[k] > from[k] ? 0 : n); i <= end; i++) out.push(line[i % n]);
+    return to;
+  };
+  return crossings.filter(c => c.enters).flatMap(first => {
+    const out = [];
+    for (let c = first; !c.seen;) { c.seen = true; c = follow(b, 'b', follow(a, 'a', c, out), out); }
+    return out.length ? [out.map(p => p.map(v => +v.toFixed(4)))] : [];
+  });
 }
 
 // Marching squares: the closed lines where the field crosses zero.
